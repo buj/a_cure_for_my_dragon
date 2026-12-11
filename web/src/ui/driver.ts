@@ -1,0 +1,244 @@
+// Plays the game for the UI: walks the protocol (engine/protocol.ts, mirroring Game.par) step by
+// step, asking the player through the bridge whenever the protocol needs an answer, and logging
+// what happens. Every branch here is a branch of the Par session type.
+import type { ParProgram } from "../engine/par";
+import {
+  newGame,
+  type Cave,
+  type Game,
+  type Give,
+  type Happened,
+  type Market,
+  type Marlon,
+  type Menu,
+  type Merchant,
+  type Pick,
+  type Reveal,
+  type Sage,
+  type Village,
+} from "../engine/protocol";
+import type { Position, Recipe } from "../engine/model";
+import type { Bridge } from "./prompts";
+import {
+  alchemyStr,
+  artifactStr,
+  dialectStr,
+  inventoryOptStr,
+  lostPageStr,
+  recipeStr,
+  skillStr,
+  swapStr,
+  tradeStr,
+} from "./text";
+
+export async function play(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
+  const { world, setup } = await newGame(program, seed);
+  ui.board(world);
+  ui.log(`New game, seed "${seed}".`);
+  const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).");
+  const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).");
+  const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).");
+  let game: Game = await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest).");
+
+  let recipes: Recipe[] = [];
+  for (;;) {
+    const step = await game.next();
+    const view = await step.view.read();
+    recipes = view.recipes;
+    ui.show(view);
+    if (step.kind !== "turn") {
+      ui.log(step.kind === "won" ? `🐉 Kaspen is cured! You won in ${view.turn} turns.` : "☠️ A dead end: there is nowhere left to go.");
+      ui.over(step.kind);
+      return;
+    }
+    const actions = await step.turn.act().open();
+    const action = await ui.ask({
+      kind: "action",
+      text: `Turn ${view.turn}: click a hex to move there, or long-press a hex next to you to interact with it.`,
+      actions: actions.options,
+    });
+    const [, outcome] = await actions.take(action);
+    game = await outcomeOf(ui, await outcome.next(), recipes);
+  }
+}
+
+async function pickPosition<K>(ui: Bridge, pick: Pick<Position, K>, text: string): Promise<K> {
+  const open = await pick.open();
+  const p = await ui.ask({ kind: "positions", text, positions: open.options });
+  return (await open.take(p))[1];
+}
+
+async function buttons(ui: Bridge, text: string, options: string[]): Promise<number> {
+  return ui.ask({ kind: "buttons", text, options });
+}
+
+// A die roll: shown, or (with the Golden Die) kept or rerolled.
+async function roll<T, K>(ui: Bridge, reveal: Reveal<T, K>, what: string, show: (t: T) => string): Promise<K> {
+  const r = await reveal.next();
+  if (r.kind === "shown") {
+    ui.log(`🎲 ${what}: ${show(r.value)}`);
+    return r.rest;
+  }
+  const choice = await buttons(ui, `🎲 ${what}: ${show(r.value)}`, ["Keep it", "Roll again (Golden Die)"]);
+  if (choice === 0) {
+    ui.log(`🎲 ${what}: ${show(r.value)} (kept)`);
+    return r.keep();
+  }
+  const [second, rest] = await r.reroll();
+  ui.log(`🎲 ${what}: ${show(r.value)}, rerolled: ${show(second)}`);
+  return rest;
+}
+
+// A menu: one of the options, or leave. `chosen` continues after an option is taken.
+async function menu<T, C, K>(
+  ui: Bridge,
+  m: Menu<T, C, K>,
+  text: string,
+  label: (t: T) => string,
+  leave: string
+): Promise<{ chosen: T; rest: C } | { left: K }> {
+  const open = await m.open();
+  const i = await buttons(ui, text, [...open.options.map(label), leave]);
+  const option = open.options[i];
+  if (option === undefined) return { left: open.leave() };
+  const [chosen, rest] = await open.take(option);
+  return { chosen, rest };
+}
+
+async function outcomeOf(ui: Bridge, h: Happened<Game>, recipes: Recipe[]): Promise<Game> {
+  switch (h.kind) {
+    case "moved":
+      return h.rest;
+    case "collected":
+      ui.log(`Collected ${alchemyStr(h.resource)} (as much as fits).`);
+      return h.rest;
+    case "built":
+      ui.log(`Built a ${alchemyStr(h.resource)} building.`);
+      return h.rest;
+    case "market":
+      return market(ui, h.market);
+    case "merchant":
+      return merchant(ui, h.merchant);
+    case "sage":
+      return sage(ui, h.sage);
+    case "marlon":
+      return marlon(ui, h.marlon, recipes);
+    case "village":
+      return village(ui, h.village);
+    case "cave":
+      return cave(ui, h.cave);
+    case "portal":
+      ui.log("You step through the portal.");
+      return pickPosition(ui, h.exit, "Where do you come out? (next to another portal)");
+  }
+}
+
+async function market<K>(ui: Bridge, m: Market<K>): Promise<K> {
+  for (;;) {
+    const r = await menu(ui, m, "The market: what do you trade?", tradeStr, "Leave the market");
+    if ("left" in r) return r.left;
+    ui.log(`Traded ${tradeStr(r.chosen)}.`);
+    m = r.rest;
+  }
+}
+
+async function merchant<K>(ui: Bridge, m: Merchant<K>): Promise<K> {
+  for (;;) {
+    const r = await menu(ui, m, "The merchant: which pages do you swap?", swapStr, "Leave the merchant");
+    if ("left" in r) return r.left;
+    ui.log(`Swapped: ${swapStr(r.chosen)}.`);
+    m = r.rest;
+  }
+}
+
+async function sage<K>(ui: Bridge, s: Sage<K>): Promise<K> {
+  for (;;) {
+    const r = await menu(ui, s, "The sage: which page do you have translated (1💎)?", (d) => `a ${dialectStr(d)} page`, "Leave the sage");
+    if ("left" in r) return r.left;
+    ui.log(`Translated a ${dialectStr(r.chosen)} page.`);
+    const teaching = await r.rest.next();
+    if (teaching.kind === "nothing") {
+      s = teaching.rest;
+      continue;
+    }
+    const learn = await menu(ui, teaching.skills, "Learn a skill (1💎)?", skillStr, "No, thanks");
+    if ("chosen" in learn) {
+      ui.log(`Learned ${skillStr(learn.chosen)}.`);
+      s = learn.rest;
+    } else {
+      s = learn.left;
+    }
+  }
+}
+
+async function marlon<K>(ui: Bridge, m: Marlon<K>, recipes: Recipe[]): Promise<K> {
+  const label = (i: number) => (recipes[i] ? recipeStr(i, recipes[i]) : `recipe ${i}`);
+  for (;;) {
+    const service = await buttons(ui, "Marlon: what have you come for?", [
+      "Reveal a recipe's dialect (rubies)",
+      "Reveal a recipe's ingredients (translated pages)",
+      "Bring ingredients",
+      "Leave",
+    ]);
+    if (service === 0) {
+      const r = await menu(ui, m.revealDialect(), "Whose dialect?", label, "Back");
+      if ("left" in r) m = r.left;
+      else m = await roll(ui, r.rest, `${label(r.chosen)} is written in`, dialectStr);
+    } else if (service === 1) {
+      const r = await menu(ui, m.revealIngredients(), "Whose ingredients?", label, "Back");
+      if ("left" in r) {
+        m = r.left;
+        continue;
+      }
+      const amounts = await roll(ui, r.rest, `${label(r.chosen)} needs`, (pair) => pair.map(alchemyStr).join(" and "));
+      const second = await roll(ui, amounts, "amount of the first", String);
+      m = await roll(ui, second, "amount of the second", String);
+    } else if (service === 2) {
+      const r = await menu(ui, m.give(), "Ingredients for which recipe?", label, "Back");
+      m = "left" in r ? r.left : await give(ui, r.rest);
+    } else {
+      return m.leave();
+    }
+  }
+}
+
+async function give<K>(ui: Bridge, g: Give<K>): Promise<K> {
+  for (;;) {
+    const step = await g.next();
+    if (step.kind === "done") {
+      ui.log("finished" in step.recipe ? "Marlon made the potion!" : "Marlon took the ingredients.");
+      return step.rest;
+    }
+    const open = await step.amounts.open();
+    const i = await buttons(ui, `How many ${alchemyStr(step.resource)} do you give?`, open.options.map(String));
+    g = (await open.take(open.options[i]!))[1];
+  }
+}
+
+async function village<K>(ui: Bridge, v: Village<K>): Promise<K> {
+  const at = await v.next();
+  if (at.kind === "revealed") return roll(ui, at.page, "The village has a page for sale", lostPageStr);
+  ui.log(`Bought the page ${lostPageStr(at.page)}.`);
+  const after = await at.next.next();
+  if (after.kind === "soldOut") return after.rest;
+  return roll(ui, after.page, "The village's second page", lostPageStr);
+}
+
+async function cave<K>(ui: Bridge, c: Cave<K>): Promise<K> {
+  const path = await roll(ui, c, "The first barrel holds", inventoryOptStr);
+  const way = await buttons(ui, "Which way in the cave?", ["Left, to the treasure chest", "Right, to the second barrel"]);
+  let exit: Pick<Position, K>;
+  if (way === 1) {
+    exit = await roll(ui, path.barrel(), "The second barrel holds", inventoryOptStr);
+  } else {
+    const chest = await path.treasure();
+    if (chest.kind === "empty") {
+      ui.log("The chest is empty: you have every artifact already.");
+      exit = chest.exit;
+    } else {
+      exit = await roll(ui, chest.artifact, "The chest holds", artifactStr);
+    }
+  }
+  return pickPosition(ui, exit, "Leave the cave: where do you come out?");
+}
+

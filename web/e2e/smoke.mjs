@@ -1,0 +1,79 @@
+// End-to-end smoke test against a running build: `npm run build && npx vite preview --port 4173`, then
+// `node e2e/smoke.mjs` (needs Playwright; `NODE_PATH=$(npm root -g)` for a global install).
+// Plays the start of a game: setup on the board, a move, collecting at a lily pond through the panel,
+// another move, and a long press on a village (which reveals its first page).
+import { createRequire } from "node:module";
+
+// `require` honours NODE_PATH, so a global Playwright install works too.
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const url = process.env.URL ?? "http://127.0.0.1:4173/";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+const errors = [];
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+page.on("pageerror", (e) => errors.push(String(e)));
+
+// The screen point of a hex's centre, using the board's own geometry (Board.tsx).
+async function hex(x, y) {
+  return page.evaluate(([x, y]) => {
+    const svg = document.querySelector("[data-testid=board]");
+    const p = svg.createSVGPoint();
+    p.x = 645 + 42.9375 * x - 21.375 * y;
+    p.y = 77 + 37.3125 * y;
+    const s = p.matrixTransform(svg.getScreenCTM());
+    return { x: s.x, y: s.y };
+  }, [x, y]);
+}
+
+async function press(x, y, ms = 50) {
+  const p = await hex(x, y);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.waitForTimeout(ms);
+  await page.mouse.up();
+}
+
+async function expectText(text) {
+  await page.getByTestId("prompt-panel").getByText(text, { exact: false }).first().waitFor({ timeout: 15000 });
+}
+
+const t0 = Date.now();
+await page.goto(url);
+await page.getByRole("button", { name: "Start game with specified random seed" }).waitFor();
+await page.waitForFunction(() => !document.querySelector("button").disabled, null, { timeout: 30000 });
+console.log(`loaded in ${Date.now() - t0} ms`);
+await page.fill("#seedInput", "e2e");
+await page.getByRole("button", { name: "Start game with specified random seed" }).click();
+
+await expectText("Choose your starting point");
+await press(-5, 0);
+await expectText("Place the beehive");
+await press(0, 5);
+await expectText("Place the lily pond");
+await press(-3, 2);
+await expectText("Place the mushroom farm");
+await press(-8, 3);
+await expectText("Turn 0");
+
+await press(-4, 1);
+await expectText("Turn 1");
+await page.getByText("turn 1", { exact: true }).waitFor();
+
+// Next to the lily pond: collect through the panel.
+await page.getByRole("button", { name: /collect .* at \(-3, 2\)/ }).click();
+await expectText("Collected");
+await page.locator(".inventory").getByText("🌺: ☐☐").waitFor();
+
+// Two steps to (-3, 0), next to the village at (-2, 0); a long press there visits it.
+await press(-3, 0);
+await expectText("Turn 2");
+await press(-2, 0, 400);
+await expectText("The village has a page for sale");
+
+const log = await page.getByTestId("prompt-panel").innerText();
+console.log(log.split("\n").filter(Boolean).slice(-4).join("\n"));
+console.log(errors.length === 0 ? "no console errors" : `console errors:\n${errors.join("\n")}`);
+await page.screenshot({ path: process.env.SHOT ?? "e2e-smoke.png" });
+await browser.close();
+if (errors.length > 0) process.exit(1);
