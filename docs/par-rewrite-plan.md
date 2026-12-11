@@ -300,6 +300,68 @@ The player can ask it for fields repeatedly. It hides the RNG and the generators
 - **`par/src/Console.par`:** a text driver for `par run`, like the Sokoban example. It prints the view and the
   options, reads a line per answer, and stops when input ends. It's for manual playthroughs.
 
+## Phase 3 plan: host + TS mirror + React UI
+
+**Context.** The game flow is formalized and tested in Par (`par/src/dragon/Game.par`). Phase 3 makes it playable in
+the browser: the wasm host runs the compiled game, a hand-written TS mirror of the protocol drives it, and a Vite +
+React UI shows it. Undo, saves, autocollect and history stay in Phase 4 (transformers). The old CRA app in `src/` stays
+untouched until Phase 5.
+
+**Step 0: merge into `par`.** Open a PR from `claude/inspiring-euler-h2mlv4` into `par` (one commit: Phase 2) and merge
+it through the GitHub API with a merge commit, as the user asked.
+
+**Step 1: host and protocol probe.**
+- `host/src/web.rs`: add `ParHandle.duplicate()`. `View` is a `box choice`, and each field query needs its own copy.
+- Find the definition key for `Game.NewGame`, then probe it in Node.
+- Measure: wasm and `.pvm` size, start-up time, and latency per turn. `Actions` runs a BFS on the list-based board.
+  If a turn takes over ~100 ms, profile it and speed up the board lookups in `par-rules`.
+
+**Step 2: `View` gets the recipe generator.** The remaining dialects, pairs and amounts are public on the paper
+sheet (crossed out as used), and the recipes widget shows them. So add `.generator` to `View` in `Game.par`; the RNG
+stays hidden.
+
+**Step 3: `web/`, a Vite + React + TS app, with the engine:**
+- `scripts/build-engine.sh`:
+  - runs `par compile --max_interactions 0` and copies the result to `web/public/dragon.pvm`;
+  - runs `wasm-bindgen --target web` into `web/src/engine/host/`.
+  - Both outputs are gitignored.
+- `engine/par.ts` loads the wasm and the `.pvm`, and starts definitions.
+- `engine/data.ts` decodes the raw data shapes into TS view-model types. Lists come as nested `{tag:"item",…}`
+  chains, tuples as nested pairs.
+- `engine/model.ts` holds those types: only the type parts of `src/game.ts` (`World` class, `Cell`, `Inventory`, `Recipe`,
+  enums), so the copied components need few changes. No game logic.
+- `engine/protocol.ts`, the **hand-written mirror**:
+  - one class per protocol type: `Setup`, `Pick`/`Walk`, `Menu`, `Reveal`, `Game`, `Outcome`, `Market`, `Merchant`,
+    `Sage`, `Learn`, `Marlon`, `Give`, `Village`, `Cave`, `View`;
+  - generic types take a continuation factory `(h: ParHandle) => K`;
+  - methods mirror the protocol (`take`/`skip`/`leave`/`keep`/`reroll`/…), and `either`s become `await next()` →
+    a discriminated union;
+  - each object can be used only once (the host's own linearity guard is the backstop).
+- **Vitest tests** (Node, `initSync` with the wasm bytes):
+  - scripted sessions mirroring `par-tests/game` (setup, a move, a market trade);
+  - a **random-play smoke test**: a bot takes random legal options for a few hundred steps across several seeds.
+    A mirror/protocol mismatch would crash the reducer, so this catches one.
+
+**Step 4: the UI.** It keeps the current interaction model:
+- **The board** highlights the positions of positional prompts. On a click: a pick of positions takes it; a turn
+  maps a click to `.move` and a long-press to the interaction at that hex, as now.
+- **A prompt panel** replaces the dialogue questions. It shows the current menu, reveal (keep/reroll), cave path,
+  Marlon service or give amounts as buttons, and keeps a log of what happened (rolls, trades).
+- **A driver hook** `useGame(seed)` walks the mirror. It awaits the user's answer for each prompt (the same
+  deferred pattern as `src/ui/player.ts`) and publishes `{ view, prompt, log }`.
+- **Copied, re-pointed at the view model:** `Board.tsx`, `RecipesWidget`, `LostPagesWidget`, the inventory and skills
+  widgets, `utils.ts`, `public/*.svg`, `styles.css`.
+- **The App** starts a game from a seed, or a random seed, as now.
+
+**Verification:**
+- Rerun all `par-tests`.
+- `npm test` in `web/` runs the mirror sessions and the random-play smoke test.
+- A Playwright test (`--trace off`) against `vite preview` in this environment's Chromium:
+  - seed → four setup clicks → a move;
+  - a market trade through the prompt panel;
+  - check the inventory widget, and that no console errors appear.
+- Report the size and latency numbers.
+
 ## Phases
 0. **Spike**: pin a rev; build a toy session (`Pick` + `Reveal` + one `data` record) → `par compile` → `host`
    via wasm-pack → a blank Vite page that drives it through `JsHandle`. Confirm the syntax points
