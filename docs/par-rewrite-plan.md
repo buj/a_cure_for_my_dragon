@@ -117,9 +117,8 @@ What Par offers (`faiface/par-lang` HEAD, Dec 2026):
 ### Repo layout
 ```
 par/   Par.toml; src/Main.par, Dragon/{Types,World,Rules,Rng,Game,Transformers}.par, Console.par
-host/  Cargo.toml (par-runtime, par-builtin, par-core @ pinned par-lang rev), src/lib.rs, src/bin/tsgen.rs
+host/  Cargo.toml (par-runtime, par-builtin, par-core @ pinned par-lang rev), src/lib.rs
 web/   Vite + React (moved from src/ui + public/)
-.github/workflows/pages.yml   par compile → wasm-pack → tsgen → vite build → Pages
 ```
 
 ## Legality (what types can and can't say)
@@ -381,6 +380,22 @@ stays hidden.
   - e2e: undo and reload.
   - `par-tests/game` peaks at ~11.8 GB: split it if the game package grows further.
 
+## Phase 5 as built: generated protocol code
+- **`tools/protogen`** (Rust, on `par-core` at the pinned rev) loads the Par workspace, reads the lowered
+  type definitions, and generates:
+  - `par/src/dragon/Relay.par`: one relay per protocol type of `Game.par`, by walking its structure;
+  - `web/src/engine/protocol.gen.ts`: the TS mirror of everything reachable from `Main`'s exported
+    definitions. `choice` → methods, `either` → `await next()` (a union tagged by `kind`, with `value`
+    and `rest`), data pairs → `await receive()`, `box choice` records → `read()`; plain data through a
+    registry of decoders in `data.ts`.
+- `web/src/engine/protocol.ts` keeps only what isn't in the types: choosing by value from picks and
+  menus, reading the view, and one game step at a time.
+- `web/scripts/build-engine.sh` runs `protogen --check` first, so a stale mirror fails the build;
+  `npm run protogen` regenerates both files.
+- **Deploying stays manual**: `npm run deploy` in `web/` builds the engine and the app and pushes `dist/` to
+  the `gh-pages` branch. No CI or GitHub Actions.
+- The old TypeScript/CRA app (`src/`, the root `package.json`) is removed; `web/` is the app.
+
 ## Phases
 0. **Spike**: pin a rev; build a toy session (`Pick` + `Reveal` + one `data` record) → `par compile` → `host`
    via wasm-pack → a blank Vite page that drives it through `JsHandle`. Confirm the syntax points
@@ -400,7 +415,7 @@ stays hidden.
    and scripted sessions in `par-tests/` play it through the protocol. Details: "Phase 2 design" above.
 3. **Host + hand-written TS mirror + React port.**
 4. **Transformers**: AutoCollect, Undoable (+ localStorage save/load), History.
-5. **tsgen** codegen replaces the hand-written mirror; CI deploys to Pages; the TS engine is removed.
+5. **protogen** generates the mirror and the relays; manual deploy to Pages; the TS engine is removed.
 
 ## Risks
 - Par churn (syntax, runtime API, `.pvm` format): pin the rev and upgrade on purpose.
@@ -410,6 +425,6 @@ stays hidden.
 
 ## Verification
 - `par test --max_interactions 0` in `par-tests/` (rules plus scripted sessions with a fixed seed); a `par run` console playthrough.
-- `wasm-pack build --target web`; `vite build`. A Playwright smoke test on `vite preview`: seed → setup choices
+- `npm run engine` (protogen check, `par compile`, wasm-bindgen); `vite build`. A Playwright smoke test on `vite preview`: seed → setup choices
   → move → market trade → Golden Die reroll → undo → reload restores the save.
-- A full playthrough to victory in the browser before deleting the TS engine.
+- Winning is covered by the Par tests (`TestWin`, `TestUndoAWin`, from a near-finished state).

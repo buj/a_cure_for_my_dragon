@@ -1,5 +1,5 @@
 // Short text and emoji for game values, as in the old UI.
-import type { Action, Swap, Trade } from "../engine/data";
+import type { Action, Trade } from "../engine/data";
 import {
   AlchemicalResource,
   Artifact,
@@ -44,8 +44,8 @@ export function tradeStr(t: Trade): string {
   return `${inventoryOptStr(t.cost)} → ${inventoryOptStr(t.gain)}`;
 }
 
-export function swapStr(s: Swap): string {
-  return `give a ${dialectStr(s.give)} page, get a ${dialectStr(s.get)} page`;
+export function swapStr([give, get]: [Dialect, Dialect]): string {
+  return `give a ${dialectStr(give)} page, get a ${dialectStr(get)} page`;
 }
 
 export function skillStr(s: Skill): string {
