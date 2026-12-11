@@ -6,15 +6,15 @@ import {
   @core/Nat
   @core/Option
   @core/Test
-  dragon/Character
-  dragon/Inventory
-  dragon/Pages
-  dragon/Recipes
-  dragon/Rng
-  dragon/Rules
-  dragon/State
-  dragon/Types
-  dragon/World
+  @game/dragon/Character
+  @game/dragon/Inventory
+  @game/dragon/Pages
+  @game/dragon/Recipes
+  @game/dragon/Rng
+  @game/dragon/Rules
+  @game/dragon/State
+  @game/dragon/Types
+  @game/dragon/World
 }
 
 // Start at (-5, 0); buildings at (0, 5) honey, (4, 8) waterlily, (-8, 3) mushroom.

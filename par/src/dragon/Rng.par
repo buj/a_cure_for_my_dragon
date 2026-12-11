@@ -1,6 +1,6 @@
 // A small deterministic random number generator (48-bit linear congruential, as in java.util.Random).
 // Its state is plain data that lives inside the game state, so saves and undo need no special care.
-module Rng
+export module Rng
 
 import {
   @core/Char

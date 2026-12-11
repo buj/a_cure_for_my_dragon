@@ -1,6 +1,6 @@
 // The game's basic vocabulary. Everything here is plain data (`data`-constrained),
 // so values can be compared with `==` and read back by the browser host.
-module Types
+export module Types
 
 import {
   @core/Bool

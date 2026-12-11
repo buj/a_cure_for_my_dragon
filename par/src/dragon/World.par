@@ -1,5 +1,5 @@
 // The hex board: what stands on each hex, and how far the player can travel.
-module World
+export module World
 
 import {
   @core/Bool

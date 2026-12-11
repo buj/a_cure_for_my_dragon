@@ -5,8 +5,8 @@ import {
   @core/Nat
   @core/Option
   @core/Test
-  dragon/Inventory
-  dragon/Types
+  @game/dragon/Inventory
+  @game/dragon/Types
 }
 
 def TestAddAndSubtract: [Test] ! = [test] do {

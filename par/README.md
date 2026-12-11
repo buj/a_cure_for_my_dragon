@@ -17,14 +17,15 @@
 Randomness enters `Rules` as already-drawn numbers; the game session (Phase 2) decides when to draw,
 and lets the Golden Die reroll. `src/Spike.par` is the Phase 0 spike, still used by `../host/tests`.
 
-Tests live in `src/tests/` (definitions of type `[Test] !`); expected values for the board and
-movement come from an independent port of the TypeScript code.
+Tests live in their own package, `../par-tests`, so the compiled game doesn't contain them.
+
+Build with `--max_interactions 0`, which turns off the compiler's ahead-of-time evaluation of
+definitions. With it on (the default), memory grows with every definition evaluated: compiling the
+game plus tests took about 13.5 GB, versus 8 GB without. `par check` has no such flag, so use
+`par test` in `../par-tests` as the check.
 
 ```bash
-par check && par test
-```
-```bash
-par compile
+par compile --max_interactions 0
 ```
 The `par` CLI must be built from the rev pinned in `../host/Cargo.toml`.
 

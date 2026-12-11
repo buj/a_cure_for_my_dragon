@@ -1,5 +1,5 @@
 // Small list helpers the rules need and the core library doesn't have.
-module Util
+export module Util
 
 import {
   @core/List

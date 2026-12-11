@@ -1,5 +1,5 @@
 // The complete state of a game in progress: plain data, so it can be saved, restored and compared.
-module State
+export module State
 
 import {
   @core/Nat

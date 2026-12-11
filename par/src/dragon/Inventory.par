@@ -1,5 +1,5 @@
 // What the player carries: rubies, alchemical goods, and raw/translated book pages.
-module Inventory
+export module Inventory
 
 import {
   @core/Bool

@@ -4,7 +4,7 @@
 // options) and applying a choice. Randomness comes in as already-drawn numbers, so everything
 // here is deterministic and testable; the game session decides when to draw (and lets the
 // Golden Die reroll).
-module Rules
+export module Rules
 
 import {
   @core/Bool

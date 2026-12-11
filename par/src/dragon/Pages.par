@@ -1,5 +1,5 @@
 // Lost book pages: the wheel they are drawn from, and the villages that sell them.
-module Pages
+export module Pages
 
 import {
   @core/Bool

@@ -1,5 +1,5 @@
 // The three recipes for the dragon's cure, and how they are revealed and completed.
-module Recipes
+export module Recipes
 
 import {
   @core/Bool
