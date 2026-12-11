@@ -114,7 +114,7 @@ What Par offers (`faiface/par-lang` HEAD, Dec 2026):
 - Delete after parity: `src/game.ts`, `entities.ts`, `protocol.ts`, `ui/player.ts`, `ui/gameData.ts`, and the
   `GameTracker`/`UndoStack` in `ui/App.tsx`.
 
-### Repo layout (branch `claude/inspiring-euler-h2mlv4`)
+### Repo layout
 ```
 par/   Par.toml; src/Main.par, Dragon/{Types,World,Rules,Rng,Game,Transformers}.par, Console.par
 host/  Cargo.toml (par-runtime, par-builtin, par-core @ pinned par-lang rev), src/lib.rs, src/bin/tsgen.rs
@@ -158,7 +158,6 @@ Replaying a log of answers was the alternative: small saves, any step can be rep
   - Tests live in their own package, `par-tests/`, which depends on `par/`.
   - Always build with `--max_interactions 0`: the game takes ~5 GB, the tests ~8.6 GB, and the `.pvm` is 1.7 MB.
   - `par check` can't take that flag, so `par test` is the check.
-  - The upstream report was skipped, per the user.
 
 ## Rules check (against the official rules PDF, after Phase 1)
 - **The one deliberate change can't happen.** Buying a first page "when the wheel is empty" is unreachable: the board
@@ -306,9 +305,6 @@ The player can ask it for fields repeatedly. It hides the RNG and the generators
 the browser: the wasm host runs the compiled game, a hand-written TS mirror of the protocol drives it, and a Vite +
 React UI shows it. Undo, saves, autocollect and history stay in Phase 4 (transformers). The old CRA app in `src/` stays
 untouched until Phase 5.
-
-**Step 0: merge into `par`.** Open a PR from `claude/inspiring-euler-h2mlv4` into `par` (one commit: Phase 2) and merge
-it through the GitHub API with a merge commit, as the user asked.
 
 **Step 1: host and protocol probe.**
 - `host/src/web.rs`: add `ParHandle.duplicate()`. `View` is a `box choice`, and each field query needs its own copy.
