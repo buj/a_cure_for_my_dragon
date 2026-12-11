@@ -1,0 +1,69 @@
+module Spike
+
+import {
+  @core/List
+  @core/Nat
+}
+
+// Phase-0 spike: the smallest session that exercises the shapes the real game needs.
+
+type Pos = (Nat, Nat)!
+
+type View = (Nat, List<Pos>)!
+
+type Reveal<a, k> = either {
+  .shown(a) k,
+  .offer(a) choice { .keep => k, .reroll => (a) k },
+}
+
+type Walk<a, k, back> = recursive either {
+  .item(a) choice { .take => k, .skip => self },
+  .end back,
+}
+
+type Pick<a, k, back> = (List<a>) Walk<a, k, back>
+
+type Game = iterative@turn (View) either {
+  .won!,
+  .turn choice {
+    .act => Pick<Pos, Reveal<Nat, self@turn>, self@turn>,
+    .quit* => !,
+  },
+}
+
+dec Next : [Nat] Nat
+def Next = [x] Nat.Mod(x * 1103515245 + 12345, 2147483648)
+
+dec Candidates : [Nat] List<Pos>
+def Candidates = [turn] *((turn, 0)!, (turn, 1)!, (turn, 2)!)
+
+dec Play : [Nat, Nat] Game
+def Play = [seed, goal]
+  let turn: Nat = 0 in
+  let rng: Nat = seed in
+  begin@turn
+    let cands = Candidates(turn) in
+    ((turn, cands)!) if {
+      turn >= goal => .won!,
+      else => .turn case {
+       .quit* => !,
+       .act => (cands) cands.begin.case {
+        .end! => .end loop@turn,
+        .item(p) rest => .item(p) case {
+          .take =>
+            let rng = Next(rng) in
+            let roll = Nat.Mod(rng, 6) in
+            let turn = turn + 1 in
+            .shown(roll) loop@turn,
+          .skip => rest.loop,
+        },
+      },
+      },
+    }
+
+dec Main : Game
+def Main = Play(42, 3)
+
+// Exercises the JS → Par direction of plain data (sendData / provideData).
+dec Swap : [Pos] Pos
+def Swap = [p] let (x, y)! = p in (y, x)!
