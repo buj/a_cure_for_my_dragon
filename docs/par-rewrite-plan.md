@@ -1,0 +1,160 @@
+# A Cure for My Dragon — re-implementation in Par (design + plan)
+
+## Context
+
+The current game (`src/game.ts`, ~2.5k lines) is TypeScript/React and hosted as a static site on GitHub Pages.
+Its engine is already a coroutine that talks with the player: `runGame` asks questions through an
+untyped `IPlayer` (`chooseFromList(prompt, any[])`, `chooseFromRange`, `show`), and `src/protocol.ts` lists the
+conversation states as string tags. RNG is also an "input", and the Golden Die wraps it (`ControlledInput`).
+That is a session protocol written without types.
+
+**Goal (decided):** a Par showcase. The protocol should be as fine-grained as the game itself, so that the
+session type *is* the game's rules of interaction (not "a Question type and an Answer type, checked against each other at runtime").
+It runs **in the browser via wasm** so GitHub Pages hosting stays, with a **fresh save format**. Autocollect, undo and history are
+**Par session transformers**. The UI is **React + Vite**, reusing the existing components.
+
+What Par offers (`faiface/par-lang` HEAD, Dec 2026):
+- `par compile` → `compiled.pvm`. The `par-runtime` crate (public modules `readback`, `linker`, `data`,
+  `start_and_instantiate`) loads and runs it, and it builds for wasm (the playground runs in the browser).
+- `readback::Handle` is a **public** API for stepping a running session from the host: `case()` (read an
+  `either` label), `signal(label)` (select a `choice` branch), `send()`/`receive()` (sub-handles for
+  function args and pair parts), `close()`, plus `receive_data()`/`send_data()`, which move a whole value of any
+  `data`-constrained type (unit/either/pair/primitives, e.g. `List`, records, `Nat`) as a generic
+  `Data` tree in one call. Par's own CLI (`run_definition_vm` in `src/main.rs`) and every builtin
+  (`external_def!` handlers) use it.
+- It's pre-1.0: no semver, not on crates.io, and the `.pvm` format is bincode of runtime structs. The Par Book
+  (par.run/book, `docs/src`) only documents the language; it has nothing on embedding Par in a Rust or JS host,
+  so we learn the API from the source. Public but unstable: pin one git rev for the CLI and the host.
+
+## Architecture
+
+```
+ ┌──────────── browser ───────────────────────────────────────────────────────┐
+ │ React UI ── generated TS session API ── host.wasm (generic Handle wrapper) ── compiled.pvm
+ │ (Board,      (one class per protocol      JsHandle{case, signal, send,         Main.Main : Game'
+ │  widgets)     state; linear-use checked)  receive, data→JSON, close}
+ └────────────────────────────────────────────────────────────────────────────┘
+ Par:  Main = History( Undoable( AutoCollect( NewGame ) ) )     (each: [Game…] Game…)
+```
+
+### 1. Par: rules + the game as a fine-grained session
+- **Rules** are pure functions over `data` types (so the UI can read them back generically): `Resource`, `Dialect`,
+  `Skill`, `Artifact`, `Inventory` (`Nat` counts, subtract returns `Option`), recipe stages as an `either`,
+  and the world as a `List` of `(Pos, Cell)` (a `Map` is an iterative choice, so it isn't `data`). Movement BFS is
+  depth-bounded by `movementSpeed`, so it's well-founded without `unfounded`.
+- **RNG**: a pure seeded PRNG (`Int`/`Nat` + `Mod`; string seed hashed with FNV). Its state lives in `State`.
+- **Game session**: one protocol state per game situation. The syntax below is a sketch, to be confirmed in the spike:
+  ```par
+  type Game = iterative@turn (View) either {         // View = UI projection of State
+    .won!,
+    .turn Pick<Action, either {               // offered only legal actions
+      .moved self@turn,
+      .collect  (Resource) self@turn,
+      .build    (Resource) self@turn,
+      .market   Market<self@turn>,
+      .marlon   Marlon<self@turn>,
+      .merchant Merchant<self@turn>,
+      .sage     Sage<self@turn>,
+      .village  Reveal<LostPage, self@turn>,
+      .cave     Cave<self@turn>,
+      .portal   Pick<Pos, self@turn>,
+    }>,
+  }
+  // Choosing an element of a runtime list, correct by construction:
+  type Pick<a, k> = (List<a>) Walk<a, k>             // whole list up front, for highlighting
+  type Walk<a, k> = recursive either {
+    .item(a) choice { .take => k, .skip => self },   // each decision is made on the element itself
+    .end k',                                          // nothing taken: back/cancel branch
+  }
+  type Reveal<a, k> = either {                       // every random draw
+    .shown(a) k,                                     // no Golden Die
+    .offer(a) choice { .keep => k, .reroll => (a) k },
+  }
+  ```
+  After `.take`, the game answers with a typed `either` naming what was picked. That is how the next
+  protocol step can depend on a runtime choice without dependent types (see "Legality" below).
+- **Session transformers** have the shape `[Game…] Game…`:
+  - `AutoCollect` takes the `.collect` action itself when it applies, with an on/off toggle branch.
+  - `Undoable` keeps a `List<State>` of turn-boundary snapshots, adds `.undo`, `.save → State` and
+    `.load(State)`, and needs `Resume : [State] Game`. For TS, the saved `State` is an opaque blob that it
+    stores in localStorage and hands back, never inspects.
+  - `History` adds a log of events that the UI reads back.
+
+### 2. Glue: the host is generic, and the TS side mirrors the Par types
+- `host/` (Rust, wasm-bindgen, ~200 LOC) wraps `Handle` as `JsHandle`, `start(pvm, "Main.Main")`, and converts `Data` ↔ JSON
+  generically (`.label` → `{tag, value}`, pair → tuple, primitives). It knows nothing about the game.
+- `web/src/engine/session.ts` mirrors **only the interface types**, i.e. those reachable from `Main`'s type:
+  the game protocol (`Game`, `Market`, `Cave`, `Pick`, `Reveal`, …) and a `View` data type. Rules, generators,
+  PRNG and BFS code never appear in TS.
+  `View` is a projection of `State` made for the UI. It hides internals such as the RNG state and the inner
+  workings of the generators, so changing those never touches TS.
+  Mapping: `choice` → methods, `either` → `await x.next()` returning a discriminated union, data → TS types.
+  Each object can be used only once (runtime check, since TS can't enforce linearity). Write it by hand first, then
+  **generate it** from Par's type definitions with a small Rust tool built on `par-core` (`frontend::TypeDefs`).
+  The JSON route would need the same set of TS types (as zod schemas), plus encoders and decoders in Par, so it isn't less work.
+- No JSON encoding and no hand-written adapter in Par. The only runtime-checked boundary is the TS mirror
+  agreeing with the Par types, and codegen closes that gap. `par-core`'s typed readback isn't needed.
+  It's an optional debug-build guard.
+
+### 3. UI
+- Vite + React. Reuse `src/ui/Board.tsx`, `RecipesWidget`, `LostPagesWidget`, the inventory and skills widgets in
+  `src/ui/Game.tsx`, and `src/ui/utils.ts`, re-pointed at the TS `View`. Picking goes through one helper,
+  `pick(walk, x => equal(x, clicked))`. It looks at each element the game delivers and takes the one that matches,
+  so nothing relies on counting positions.
+- Delete after parity: `src/game.ts`, `entities.ts`, `protocol.ts`, `ui/player.ts`, `ui/gameData.ts`, and the
+  `GameTracker`/`UndoStack` in `ui/App.tsx`.
+
+### Repo layout (branch `claude/inspiring-euler-h2mlv4`)
+```
+par/   Par.toml; src/Main.par, Dragon/{Types,World,Rules,Rng,Game,Transformers}.par, Console.par
+host/  Cargo.toml (par-runtime, par-builtin, par-core @ pinned par-lang rev), src/lib.rs, src/bin/tsgen.rs
+web/   Vite + React (moved from src/ui + public/)
+.github/workflows/pages.yml   par compile → wasm-pack → tsgen → vite build → Pages
+```
+
+## Legality (what types can and can't say)
+- Par has no refinement or dependent types, so no type can mean "an element of *this* list value". Answering with
+  a `Pos` or an index would need a runtime membership check, which is the "Question/Answer" pattern we want to avoid.
+- The session-typed answer is `Walk`. It turns membership into protocol structure: the game hands over each
+  element together with a `take`/`skip` decision about that element. The player can only take something
+  the game offered, and the UI decides by comparing values, not by counting.
+  - A UI bug (e.g. the clicked position isn't among the elements) ends in `.end`, so nothing is picked.
+    It can never pick the wrong thing.
+  - Cost: one host step per element, and lists are ≤ ~30 items, which is negligible.
+- Ruled out: sending each candidate with its own continuation. Linearity forbids copying the rest of the game n times.
+  Working around it with `poll`/`submit` would be far more machinery for no gain.
+- Only legal actions are offered (e.g. no Merchant without Negotiation, no unaffordable trades), so the TS
+  version's error results (`GameActionResult` left branches) mostly disappear. Reasons for unavailable actions
+  can be sent as display data.
+- Fixed menus (Marlon's three actions, keep/reroll, the cave's barrel/treasure) are plain `choice`s. A branch
+  that may be unavailable either goes through `Pick` or answers `.unavailable(reason)` and returns.
+
+## Undo: snapshots (chosen)
+Snapshots: undo is O(1), simple, and a save is one `State` value. The downsides are small. Changing the `State`
+type breaks old saves. A hand-edited save can load an illegal state. The history log has to be saved separately.
+Undo only goes back to turn boundaries, which is today's behaviour anyway.
+Replaying a log of answers was the alternative: small saves, any step can be reproduced, good for bug reports. It's slower
+(replays the whole game on each undo) and more code. Not needed.
+
+## Phases
+0. **Spike**: pin a rev; build a toy session (`Pick` + `Reveal` + one `data` record) → `par compile` → `host`
+   via wasm-pack → a blank Vite page that drives it through `JsHandle`. Confirm the syntax points
+   (`self@turn` in type arguments, nested iterative labels), `receive_data` on records and lists, wasm size and speed, and
+   what happens on a wrong `signal`.
+1. **Rules** in Par + `par test`.
+2. **Game session** + `Console.par` driver (`par run`); also playable in `par playground`.
+3. **Host + hand-written TS mirror + React port.**
+4. **Transformers**: AutoCollect, Undoable (+ localStorage save/load), History.
+5. **tsgen** codegen replaces the hand-written mirror; CI deploys to Pages; the TS engine is removed.
+
+## Risks
+- Par churn (syntax, runtime API, `.pvm` format): pin the rev and upgrade on purpose.
+- `Handle` is public but undocumented as an embedding API, so its behaviour on misuse (wrong op for the
+  current state) is unknown. Measure it in the spike, and let codegen prevent misuse.
+- Wasm VM performance: the state is small, but measure it in the spike.
+
+## Verification
+- `par check` and `par test` (rules plus scripted sessions with a fixed seed); a `par run` console playthrough.
+- `wasm-pack build --target web`; `vite build`. A Playwright smoke test on `vite preview`: seed → setup choices
+  → move → market trade → Golden Die reroll → undo → reload restores the save.
+- A full playthrough to victory in the browser before deleting the TS engine.

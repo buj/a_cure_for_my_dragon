@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Par host spike</title>
+<pre id="log"></pre>
+<script type="module">
+  import init, { ParProgram } from "../pkg/dragon_host.js";
+  const log = (s) => (document.getElementById("log").textContent += s + "\n");
+  const result = { rolls: [], views: [], misuse: null, timeMs: 0 };
+  try {
+    await init();
+    const t0 = performance.now();
+    const bytes = new Uint8Array(await (await fetch("../../par/compiled.pvm")).arrayBuffer());
+    const program = new ParProgram(bytes);
+    const name = program.definitions().find((n) => n.endsWith("Spike.Main"));
+    const game = program.start(name);
+    for (;;) {
+      result.views.push(await game.receiveData());
+      const branch = await game.case();
+      if (branch === "won") { game.end(); break; }
+      game.signal("act");
+      await game.receiveData();                  // all candidates, for highlighting
+      for (;;) {                                 // pick (turn, 1) by value
+        if ((await game.case()) !== "item") throw new Error("walk ended");
+        const pos = await game.receiveData();
+        if (pos[1][0] === 1) { game.signal("take"); break; }
+        game.signal("skip");
+      }
+      if ((await game.case()) !== "shown") throw new Error("expected shown");
+      result.rolls.push(await game.receiveData());
+    }
+    try { game.signal("act"); } catch (e) { result.misuse = String(e.message ?? e); }
+    result.timeMs = performance.now() - t0;
+    log(JSON.stringify(result));
+  } catch (e) {
+    log("ERROR " + (e.stack ?? e));
+  }
+  window.__done = true;
+</script>
