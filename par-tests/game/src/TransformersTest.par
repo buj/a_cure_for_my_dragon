@@ -1,0 +1,182 @@
+module TransformersTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @game/dragon/Game
+  @game/dragon/Main
+  @game/dragon/Player
+  @game/dragon/Transformers
+  @rules/dragon/Character
+  @rules/dragon/Inventory
+  @rules/dragon/Recipes
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/World
+}
+
+// Home at (-5, 0); beehive (0, 5), lily pond (-3, 2), mushroom farm (-8, 3).
+dec Base : State
+def Base = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (-3, 2)!, (-8, 3)!, Rng.FromSeed("transformers"))
+
+dec Standing : [Types.Pos, box [Character] Character] State
+def Standing = [pos, change] let f = State.Fields(Base) in f.setPos(pos).setCharacter(change(f.character)).state
+
+dec Goods : [Game.View, Types.Resource] Nat
+def Goods = [view, r] Inventory.GoodsOf(Character.InventoryOf(view.character), r)
+
+// Takes the turn's first action that is `wanted`; finishes what follows with plain defaults.
+dec Act : [Transformers.UndoGame, box [Game.Action] Bool] Transformers.UndoGame
+def Act = [game, wanted] let (view) rest = game in rest.case {
+  .turn turn => let (_) outcome = Player.Choose(turn.act, wanted) in Player.Finish(outcome),
+  .won ending => (view) .won ending,
+  .deadEnd ending => (view) .deadEnd ending,
+}
+
+dec Undo : [Transformers.UndoGame] Transformers.UndoGame
+def Undo = [game] let (view) rest = game in rest.case {
+  .turn turn => turn.undo,
+  .won ending => ending.undo,
+  .deadEnd ending => ending.undo,
+}
+
+dec QuitPlay : [Transformers.UndoGame] !
+def QuitPlay = [game] let (_) rest = game in rest.case {
+  .turn turn => turn.quit,
+  .won ending => ending.quit,
+  .deadEnd ending => ending.quit,
+}
+
+def TestAutoCollect: [Test] ! = [test] do {
+  // At (-4, 1), next to the lily pond at (-3, 2).
+  let state = Standing((-4, 1)!, box [c] c)
+  let (view) game = Transformers.AutoCollect(.true!, Game.Resume(state))
+  test.check("collected on its own, up to the capacity", Goods(view, .waterlily!) == 2)
+  game.case {
+    .turn turn => { let ! = turn.quit }
+    .won! => { test.check("not over", .false!) }
+    .deadEnd! => { test.check("not over", .false!) }
+  }
+  let (view) game = Transformers.AutoCollect(.false!, Game.Resume(state))
+  test.check("not when it's off", Goods(view, .waterlily!) == 0)
+  game.case {
+    .turn turn => {
+      // Turning it on collects at once.
+      let (view) game = turn.autoCollect(.true!)
+      test.check("turned on: collected", Goods(view, .waterlily!) == 2)
+      game.case {
+        .turn turn => { let ! = turn.quit }
+        .won! => { test.check("not over", .false!) }
+        .deadEnd! => { test.check("not over", .false!) }
+      }
+    }
+    .won! => { test.check("not over", .false!) }
+    .deadEnd! => { test.check("not over", .false!) }
+  }
+} in !
+
+def TestUndoAMove: [Test] ! = [test] do {
+  let game = Main.Load(Base)
+  let game = Act(game, box [a] a == .move (-4, 1)!)
+  // Arriving next to the lily pond collected its water lilies too (one action with the move).
+  let (view) rest = game
+  test.check("moved, turn 1", view.turn == 1 and view.pos == (-4, 1)!)
+  test.check("auto-collected on arrival", Goods(view, .waterlily!) == 2)
+  let (view) game = Undo((view) rest)
+  test.check("undone: turn 0, at home", view.turn == 0 and view.pos == (-5, 0)!)
+  test.check("undone: no water lilies", Goods(view, .waterlily!) == 0)
+  test.check("undone: the hex is free again", World.Get(view.world, (-4, 1)!) == .some (.plains!, .none!, .no!)!)
+  // Undoing with nothing to undo stays put.
+  let (view) game = Undo((view) game)
+  test.check("nothing more to undo", view.turn == 0 and view.pos == (-5, 0)!)
+  let ! = QuitPlay((view) game)
+} in !
+
+def TestSaveAndLoad: [Test] ! = [test] do {
+  let game = Act(Main.Load(Base), box [a] a == .move (-4, 1)!)
+  let (view) rest = game
+  rest.case {
+    .turn turn => {
+      let (saved) game = turn.save
+      let (loaded) other = Main.Load(saved)
+      test.check("the saved game loads where it was", loaded.turn == view.turn and loaded.pos == view.pos)
+      test.check("with the same goods", Goods(loaded, .waterlily!) == Goods(view, .waterlily!))
+      let ! = QuitPlay((loaded) other)
+      let ! = QuitPlay(game)
+    }
+    .won ending => {
+      test.check("a turn", .false!)
+      let ! = ending.quit
+    }
+    .deadEnd ending => {
+      test.check("a turn", .false!)
+      let ! = ending.quit
+    }
+  }
+} in !
+
+def TestMarketThroughTheLayers: [Test] ! = [test] do {
+  // Next to the market at (-3, 6), with two honey; a trade goes through both transformers.
+  let state = Standing((-3, 7)!, box [c] Character.Gain(c, Inventory.Goods(.honey!, 2)))
+  let honeyForMushroom: Rules.Trade = (Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1))!
+  let (view) rest = Main.Load(state)
+  rest.case {
+    .turn turn => {
+      let (_) outcome = Player.Choose(turn.act, box [a] a == .market (-3, 6)!)
+      if {
+        outcome is .market market => {
+          Player.Select(market, box [t] t == honeyForMushroom).case {
+            .left game => {
+              test.check("traded", .false!)
+              let ! = QuitPlay(game)
+            }
+            .chosen(_) market => {
+              let (view) game = Player.Leave(market)
+              test.check("traded through both layers", Goods(view, .honey!) == 1 and Goods(view, .mushroom!) == 1)
+              let (view) game = Undo((view) game)
+              test.check("the whole market visit is undone", Goods(view, .honey!) == 2 and Goods(view, .mushroom!) == 0)
+              let ! = QuitPlay((view) game)
+            }
+          }
+        }
+        else => {
+          test.check("a market", .false!)
+          let ! = QuitPlay(Player.Finish(outcome))
+        }
+      }
+    }
+    .won ending => { let ! = ending.quit }
+    .deadEnd ending => { let ! = ending.quit }
+  }
+} in !
+
+def TestUndoAWin: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let done: List<Recipes.Recipe> = *(
+    .finished (fish, 4, (1, 1, 0)!)!,
+    .finished (fish, 3, (1, 1, 0)!)!,
+    .finished (fish, 2, (1, 1, 0)!)!,
+  )
+  let game = Main.Load(State.Fields(Standing((-4, 0)!, box [c] c)).setRecipes(done).state)
+  let (view) rest = Act(game, box [a] a == .move (-5, 0)!)
+  rest.case {
+    .won ending => {
+      let (view) game = ending.undo
+      test.check("after undoing the win, back before the last move", view.pos == (-4, 0)!)
+      let ! = QuitPlay((view) game)
+    }
+    .turn turn => {
+      test.check("won", .false!)
+      let ! = turn.quit
+    }
+    .deadEnd ending => {
+      test.check("won", .false!)
+      let ! = ending.quit
+    }
+  }
+} in !

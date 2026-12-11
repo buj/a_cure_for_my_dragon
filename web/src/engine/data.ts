@@ -348,6 +348,7 @@ export type ViewFields = {
   wheel: Raw;
   lastCave: Raw;
   generator: Raw;
+  actions: Raw;
 };
 
 export function gameView(f: ViewFields): GameView {
@@ -359,6 +360,7 @@ export function gameView(f: ViewFields): GameView {
     recipes: list(recipe)(f.recipes),
     lostPages: wheel(f.wheel),
     recipeGenerator: generator(f.generator),
+    actions: list(action)(f.actions),
   };
   const lastCave = option(pos)(f.lastCave);
   if (lastCave !== undefined) view.lastVisitedCave = lastCave;

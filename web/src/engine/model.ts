@@ -152,6 +152,8 @@ export type Character = {
   capacity: number;
 };
 
+import type { Action } from "./data";
+
 // Everything the player sees.
 export type GameView = {
   turn: number;
@@ -162,4 +164,6 @@ export type GameView = {
   lostPages: LostPagesGenerator;
   lastVisitedCave?: Position;
   recipeGenerator: RecipeGenerator;
+  // What the turn offers (as `Turn.act` will).
+  actions: Action[];
 };

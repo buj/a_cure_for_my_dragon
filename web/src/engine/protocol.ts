@@ -8,7 +8,7 @@
 import * as D from "./data";
 import type { Decoder } from "./data";
 import type { AlchemicalResource, Artifact, Dialect, GameView, InventoryOpt, LostPage, Position, Recipe, Skill, World } from "./model";
-import { NEW_GAME, SANDBOX, type ParHandle, type ParProgram } from "./par";
+import { LOAD, NEW_GAME, SANDBOX, type ParHandle, type ParProgram } from "./par";
 
 // How to continue the protocol after a step: what the rest of the handle stands for.
 export type Cont<K> = (h: ParHandle) => K;
@@ -201,13 +201,17 @@ export class View extends Linear {
       wheel: await field("wheel"),
       lastCave: await field("lastCave"),
       generator: await field("generator"),
+      actions: await field("actions"),
     };
     h.close();
     return D.gameView(fields);
   }
 }
 
-// `NewGame`: starts a game from a seed. The board comes first, then the four setup picks: home,
+// The game as the browser plays it: `Main.Play` in par/src/dragon/Main.par, i.e. the game flow
+// (Game.par) with automatic collecting and undo layered on by session transformers.
+
+// `Main.NewGame`: starts a game from a seed. The board comes first, then the four setup picks: home,
 // beehive, lily pond, mushroom farm.
 export type Setup = Pick<Position, Pick<Position, Pick<Position, Pick<Position, Game>>>>;
 
@@ -220,7 +224,17 @@ export async function newGame(program: ParProgram, seed: string): Promise<{ worl
   return { world, setup: pickPos(pickPos(pickPos(pickPos(game))))(h) };
 }
 
-// `Sandbox`: a game already set up, with every skill and artifact. Not part of normal play.
+// A saved game: the state `Turn.save` gave, as plain data. The UI stores it without looking inside.
+export type SavedState = D.Raw;
+
+// `Main.Load`: continues a saved game.
+export function load(program: ParProgram, state: SavedState): Game {
+  const h = program.start(LOAD);
+  h.send().provideData(state);
+  return new Game(h);
+}
+
+// `Main.Sandbox`: a game already set up, with every skill and artifact. Not part of normal play.
 export function sandbox(program: ParProgram, seed: string): Game {
   const h = program.start(SANDBOX);
   h.send().provideData(seed);
@@ -228,10 +242,11 @@ export function sandbox(program: ParProgram, seed: string): Game {
 }
 
 export type GameStep =
-  | { kind: "won"; view: View }
-  | { kind: "deadEnd"; view: View }
+  | { kind: "won"; view: View; ending: Ending }
+  | { kind: "deadEnd"; view: View; ending: Ending }
   | { kind: "turn"; view: View; turn: Turn };
 
+// `Play`: one step at a time, the view, then the turn or the end of the game.
 export class Game extends Linear {
   public async next(): Promise<GameStep> {
     const h = this.use("Game.next");
@@ -240,8 +255,7 @@ export class Game extends Linear {
     switch (tag) {
       case "won":
       case "deadEnd":
-        h.end();
-        return { kind: tag, view };
+        return { kind: tag, view, ending: new Ending(h) };
       case "turn":
         return { kind: "turn", view, turn: new Turn(h) };
       default:
@@ -250,11 +264,48 @@ export class Game extends Linear {
   }
 }
 
+// `Ending<k>`: the game is over, but the last action can still be undone.
+export class Ending extends Linear {
+  public undo(): Game {
+    const h = this.use("Ending.undo");
+    h.signal("undo");
+    return new Game(h);
+  }
+
+  public quit(): void {
+    const h = this.use("Ending.quit");
+    h.signal("quit");
+    h.end();
+  }
+}
+
 export class Turn extends Linear {
   public act(): Pick<D.Action, Outcome<Game>> {
     const h = this.use("Turn.act");
     h.signal("act");
     return new Pick(h, D.action, outcome((x) => new Game(x)));
+  }
+
+  // Back to before the last action.
+  public undo(): Game {
+    const h = this.use("Turn.undo");
+    h.signal("undo");
+    return new Game(h);
+  }
+
+  // The current state, to store; the game goes on.
+  public async save(): Promise<[SavedState, Game]> {
+    const h = this.use("Turn.save");
+    h.signal("save");
+    const state = await h.receiveData();
+    return [state, new Game(h)];
+  }
+
+  public autoCollect(on: boolean): Game {
+    const h = this.use("Turn.autoCollect");
+    h.signal("autoCollect");
+    h.sendData({ tag: on ? "true" : "false", value: null });
+    return new Game(h);
   }
 
   public quit(): void {

@@ -1,0 +1,348 @@
+// Relays pass a part of the game protocol through, step by step, from an inner game to an outer
+// player, while what comes after that part changes. Session transformers (Transformers.par) use them
+// to forward everything they don't change themselves.
+//
+// Each relay takes the inner game's side (which it consumes) and the outer player's channel (which it
+// serves), forwards every step of that part, and hands back both continuations: the inner `k1` and
+// the outer `dual k2`. Like the game's own helpers, each one is total.
+export module Relay
+
+import {
+  @core/List
+  dragon/Game
+}
+
+export {
+  dec Pick : [<a: data, k1> Game.Pick<a, k1>, <k2> dual Game.Pick<a, k2>] (a) (k1) dual k2
+
+  dec Menu : [<a: data, c1, k1> Game.Menu<a, c1, k1>, <c2, k2> dual Game.Menu<a, c2, k2>] either {
+    .chosen(a) (c1) dual c2,
+    .left(k1) dual k2,
+  }
+
+  dec Reveal : [<a: data, k1> Game.Reveal<a, k1>, <k2> dual Game.Reveal<a, k2>] (a) (k1) dual k2
+
+  dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>] (k1) dual k2
+
+  dec Market : [<k1> Game.Market<k1>, <k2> dual Game.Market<k2>] (k1) dual k2
+  dec Merchant : [<k1> Game.Merchant<k1>, <k2> dual Game.Merchant<k2>] (k1) dual k2
+  dec Sage : [<k1> Game.Sage<k1>, <k2> dual Game.Sage<k2>] (k1) dual k2
+  dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>] (k1) dual k2
+  dec Give : [<k1> Game.Give<k1>, <k2> dual Game.Give<k2>] (k1) dual k2
+  dec Village : [<k1> Game.Village<k1>, <k2> dual Game.Village<k2>] (k1) dual k2
+  dec Cave : [<k1> Game.Cave<k1>, <k2> dual Game.Cave<k2>] (k1) dual k2
+}
+
+def Pick = [<a: data, k1> inner, <k2> outer] chan result {
+  let (all) inner = inner
+  outer(all)
+  outer.begin@pick
+  let (x) inner = inner
+  outer(x)
+  outer.case {
+    .take => {
+      result(x)
+      result(inner.take)
+      result <> outer
+    }
+    .skip => {
+      let inner = inner.skip
+      outer.loop@pick
+    }
+  }
+}
+
+def Menu = [<a: data, c1, k1> inner, <c2, k2> outer] chan result {
+  let (all) inner = inner
+  outer(all)
+  outer.begin@menu
+  outer.case {
+    .leave => {
+      result.left(inner.leave)
+      result <> outer
+    }
+    .next => {
+      inner.next.case {
+        .item(x) offer => {
+          outer.item(x)
+          outer.case {
+            .take => {
+              result.chosen(x)
+              result(offer.take)
+              result <> outer
+            }
+            .skip => {
+              let inner = offer.skip
+              outer.loop@menu
+            }
+          }
+        }
+        .end inner => {
+          outer.end
+          outer.loop@menu
+        }
+      }
+    }
+  }
+}
+
+def Reveal = [<a: data, k1> inner, <k2> outer] chan result {
+  inner.case {
+    .shown(x) k => {
+      outer.shown(x)
+      result(x)
+      result(k)
+      result <> outer
+    }
+    .offer(x) die => {
+      outer.offer(x)
+      outer.case {
+        .keep => {
+          result(x)
+          result(die.keep)
+          result <> outer
+        }
+        .reroll => {
+          let (y) k = die.reroll
+          outer(y)
+          result(y)
+          result(k)
+          result <> outer
+        }
+      }
+    }
+  }
+}
+
+def Outcome = [<k1> inner, <k2> outer] chan result {
+  inner.case {
+    .moved k => {
+      outer.moved
+      result(k)
+      result <> outer
+    }
+    .collected(resource) k => {
+      outer.collected(resource)
+      result(k)
+      result <> outer
+    }
+    .built(resource) k => {
+      outer.built(resource)
+      result(k)
+      result <> outer
+    }
+    .market m => {
+      outer.market
+      let (k) outer = Market(m, outer)
+      result(k)
+      result <> outer
+    }
+    .merchant m => {
+      outer.merchant
+      let (k) outer = Merchant(m, outer)
+      result(k)
+      result <> outer
+    }
+    .sage s => {
+      outer.sage
+      let (k) outer = Sage(s, outer)
+      result(k)
+      result <> outer
+    }
+    .marlon m => {
+      outer.marlon
+      let (k) outer = Marlon(m, outer)
+      result(k)
+      result <> outer
+    }
+    .village v => {
+      outer.village
+      let (k) outer = Village(v, outer)
+      result(k)
+      result <> outer
+    }
+    .cave c => {
+      outer.cave
+      let (k) outer = Cave(c, outer)
+      result(k)
+      result <> outer
+    }
+    .portal exit => {
+      outer.portal
+      let (_, k) outer = Pick(exit, outer)
+      result(k)
+      result <> outer
+    }
+  }
+}
+
+def Market = [<k1> inner, <k2> outer] chan result {
+  outer.begin@market
+  Menu(inner, outer).case {
+    .left(k) outer => {
+      result(k)
+      result <> outer
+    }
+    .chosen(_, inner) outer => {
+      outer.loop@market
+    }
+  }
+}
+
+def Merchant = [<k1> inner, <k2> outer] chan result {
+  outer.begin@merchant
+  Menu(inner, outer).case {
+    .left(k) outer => {
+      result(k)
+      result <> outer
+    }
+    .chosen(_, inner) outer => {
+      outer.loop@merchant
+    }
+  }
+}
+
+def Sage = [<k1> inner, <k2> outer] chan result {
+  outer.begin@sage
+  Menu(inner, outer).case {
+    .left(k) outer => {
+      result(k)
+      result <> outer
+    }
+    .chosen(_, learn) outer => {
+      learn.case {
+        .nothing inner => {
+          outer.nothing
+          outer.loop@sage
+        }
+        .offer skills => {
+          outer.offer
+          Menu(skills, outer).case {
+            .left(inner) outer => {
+              outer.loop@sage
+            }
+            .chosen(_, inner) outer => {
+              outer.loop@sage
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+def Marlon = [<k1> inner, <k2> outer] chan result {
+  outer.begin@marlon
+  outer.case {
+    .leave => {
+      result(inner.leave)
+      result <> outer
+    }
+    .revealDialect => {
+      Menu(inner.revealDialect, outer).case {
+        .left(inner) outer => {
+          outer.loop@marlon
+        }
+        .chosen(_, roll) outer => {
+          let (_, inner) outer = Reveal(roll, outer)
+          outer.loop@marlon
+        }
+      }
+    }
+    .revealIngredients => {
+      Menu(inner.revealIngredients, outer).case {
+        .left(inner) outer => {
+          outer.loop@marlon
+        }
+        .chosen(_, roll) outer => {
+          let (_, roll) outer = Reveal(roll, outer)
+          let (_, roll) outer = Reveal(roll, outer)
+          let (_, inner) outer = Reveal(roll, outer)
+          outer.loop@marlon
+        }
+      }
+    }
+    .give => {
+      Menu(inner.give, outer).case {
+        .left(inner) outer => {
+          outer.loop@marlon
+        }
+        .chosen(_, give) outer => {
+          let (inner) outer = Give(give, outer)
+          outer.loop@marlon
+        }
+      }
+    }
+  }
+}
+
+def Give = [<k1> inner, <k2> outer] chan result {
+  inner.begin@give.case {
+    .amount(resource) amounts => {
+      outer.amount(resource)
+      let (_, inner) outer = Pick(amounts, outer)
+      inner.loop@give
+    }
+    .done(recipe) k => {
+      outer.done(recipe)
+      result(k)
+      result <> outer
+    }
+  }
+}
+
+def Village = [<k1> inner, <k2> outer] chan result {
+  inner.case {
+    .revealed roll => {
+      outer.revealed
+      let (_, k) outer = Reveal(roll, outer)
+      result(k)
+      result <> outer
+    }
+    .bought(page) next => {
+      outer.bought(page)
+      next.case {
+        .revealed roll => {
+          outer.revealed
+          let (_, k) outer = Reveal(roll, outer)
+          result(k)
+          result <> outer
+        }
+        .soldOut k => {
+          outer.soldOut
+          result(k)
+          result <> outer
+        }
+      }
+    }
+  }
+}
+
+def Cave = [<k1> inner, <k2> outer] chan result {
+  let (_, path) outer = Reveal(inner, outer)
+  outer.case {
+    .barrel => {
+      let (_, exit) outer = Reveal(path.barrel, outer)
+      let (_, k) outer = Pick(exit, outer)
+      result(k)
+      result <> outer
+    }
+    .treasure => {
+      path.treasure.case {
+        .found roll => {
+          outer.found
+          let (_, exit) outer = Reveal(roll, outer)
+          let (_, k) outer = Pick(exit, outer)
+          result(k)
+          result <> outer
+        }
+        .empty exit => {
+          outer.empty
+          let (_, k) outer = Pick(exit, outer)
+          result(k)
+          result <> outer
+        }
+      }
+    }
+  }
+}

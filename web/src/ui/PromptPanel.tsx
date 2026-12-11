@@ -30,10 +30,11 @@ export default function PromptPanel(props: { log: string[]; ask: Ask | null; end
             ask.actions
               .filter((a) => a.kind !== "move")
               .map((a, i) => (
-                <button key={i} onClick={() => ask.answer(a)}>
+                <button key={i} onClick={() => ask.answer({ kind: "action", action: a })}>
                   {actionStr(a)}
                 </button>
               ))}
+          {ask.kind === "ending" && <button onClick={() => ask.answer("undo")}>Undo the last move</button>}
         </div>
       )}
       {ended && <div className="historyEntry">The game is over.</div>}

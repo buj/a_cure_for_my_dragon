@@ -149,7 +149,7 @@ export default function Board(props: {
     } else if (ask.kind === "action") {
       const interact = e.button === 1 || Date.now() - pressStart.current >= 200;
       const a = actionAt(ask.actions, at, interact);
-      if (a !== undefined) ask.answer(a);
+      if (a !== undefined) ask.answer({ kind: "action", action: a });
     }
   };
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {

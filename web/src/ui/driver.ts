@@ -3,6 +3,7 @@
 // what happens. Every branch here is a branch of the Par session type.
 import type { ParProgram } from "../engine/par";
 import {
+  load,
   newGame,
   type Cave,
   type Game,
@@ -16,6 +17,7 @@ import {
   type Reveal,
   type Sage,
   type Village,
+  type SavedState,
 } from "../engine/protocol";
 import type { Position, Recipe } from "../engine/model";
 import type { Bridge } from "./prompts";
@@ -38,9 +40,18 @@ export async function play(program: ParProgram, seed: string, ui: Bridge): Promi
   const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).");
   const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).");
   const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).");
-  let game: Game = await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest).");
+  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest)."), ui);
+}
 
+// Continues a saved game.
+export async function resume(program: ParProgram, state: SavedState, ui: Bridge): Promise<void> {
+  await playOn(load(program, state), ui);
+}
+
+async function playOn(game: Game, ui: Bridge): Promise<void> {
   let recipes: Recipe[] = [];
+  let autoCollect = true; // Main.Load starts with automatic collecting on
+  let saved = false; // whether this position is saved already
   for (;;) {
     const step = await game.next();
     const view = await step.view.read();
@@ -49,15 +60,45 @@ export async function play(program: ParProgram, seed: string, ui: Bridge): Promi
     if (step.kind !== "turn") {
       ui.log(step.kind === "won" ? `🐉 Kaspen is cured! You won in ${view.turn} turns.` : "☠️ A dead end: there is nowhere left to go.");
       ui.over(step.kind);
-      return;
+      await ui.ask({ kind: "ending", text: "The game is over. You can still undo the last move." });
+      ui.over(null);
+      ui.rewind();
+      ui.log("↩ Undone.");
+      game = step.ending.undo();
+      saved = false;
+      continue;
     }
-    const actions = await step.turn.act().open();
-    const action = await ui.ask({
+    if (ui.autoCollect() !== autoCollect) {
+      autoCollect = ui.autoCollect();
+      game = step.turn.autoCollect(autoCollect);
+      continue;
+    }
+    if (!saved) {
+      const [state, rest] = await step.turn.save();
+      ui.saved(state);
+      saved = true;
+      game = rest;
+      continue;
+    }
+    const answer = await ui.ask({
       kind: "action",
       text: `Turn ${view.turn}: click a hex to move there, or long-press a hex next to you to interact with it.`,
-      actions: actions.options,
+      actions: view.actions,
     });
-    const [, outcome] = await actions.take(action);
+    saved = false;
+    if (answer.kind === "undo") {
+      ui.rewind();
+      ui.log("↩ Undone.");
+      game = step.turn.undo();
+      continue;
+    }
+    if (answer.kind === "autoCollect") {
+      autoCollect = answer.on;
+      game = step.turn.autoCollect(answer.on);
+      continue;
+    }
+    ui.checkpoint();
+    const [, outcome] = await (await step.turn.act().open()).take(answer.action);
     game = await outcomeOf(ui, await outcome.next(), recipes);
   }
 }

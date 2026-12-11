@@ -16,6 +16,16 @@ whole stays total.
 `src/dragon/Player.par` has helpers for the player's side: choosing from picks and menus by value,
 keeping or rerolling dice, and quitting.
 
+**Session transformers** wrap the game and serve a richer one (`src/dragon/Transformers.par`):
+- `AutoCollect` collects at an adjacent production building by itself when there's room, and adds
+  `.autoCollect(on)`.
+- `Undoable` wraps AutoCollect. It remembers the state before each of the player's actions, and adds
+  `.undo` (also after the game ended). An automatic collect is never an undo step of its own.
+
+They forward everything they don't change through `src/dragon/Relay.par`: one relay per sub-protocol,
+which passes it through while what comes after it changes. `src/dragon/Main.par` stacks them: it's what
+the browser plays (`Main.NewGame`, `Main.Load` for a saved state, `Main.Sandbox` for tests).
+
 The rules themselves live in `../par-rules`, imported as `@rules`. `src/Spike.par` is the Phase 0
 spike, still used by `../host/tests`.
 
