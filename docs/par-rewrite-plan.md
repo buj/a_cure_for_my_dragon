@@ -146,6 +146,20 @@ Undo only goes back to turn boundaries, which is today's behaviour anyway.
 Replaying a log of answers was the alternative: small saves, any step can be reproduced, good for bug reports. It's slower
 (replays the whole game on each undo) and more code. Not needed.
 
+## Records and build setup (decided after Phase 1)
+- **Records.** Par models a struct as an object you can ask for each field, repeatedly: `box choice { .field => T }`
+  (cf. `Url`). Such an object isn't `data`, though: it can't be compared or read back whole. So:
+  - Stored state stays a plain tuple.
+  - `State.Fields(state)` is the record object: an `iterative box choice` with getters and
+    `.setX(v) => self`, and `.state` to get the plain data back.
+  - Phase 3: design `View` as a **queryable choice**, so its labels give the TS mirror named fields for free.
+- **Build.** The Par compiler keeps every compiled definition and evaluates each ahead of time (10,000 steps by
+  default), so memory adds up over all definitions (game + tests peaked at ~13.5 GB).
+  - Tests live in their own package, `par-tests/`, which depends on `par/`.
+  - Always build with `--max_interactions 0`: the game takes ~5 GB, the tests ~8.6 GB, and the `.pvm` is 1.7 MB.
+  - `par check` can't take that flag, so `par test` is the check.
+  - The upstream report was skipped, per the user.
+
 ## Rules check (against the official rules PDF, after Phase 1)
 - **The one deliberate change can't happen.** Buying a first page "when the wheel is empty" is unreachable: the board
   has 8 villages × 2 pages = 16 = the wheel's size, and a village draws at most 2. No behaviour change is needed.
@@ -200,7 +214,7 @@ Replaying a log of answers was the alternative: small saves, any step can be rep
 - Wasm VM performance: the state is small, but measure it in the spike.
 
 ## Verification
-- `par check` and `par test` (rules plus scripted sessions with a fixed seed); a `par run` console playthrough.
+- `par test --max_interactions 0` in `par-tests/` (rules plus scripted sessions with a fixed seed); a `par run` console playthrough.
 - `wasm-pack build --target web`; `vite build`. A Playwright smoke test on `vite preview`: seed → setup choices
   → move → market trade → Golden Die reroll → undo → reload restores the save.
 - A full playthrough to victory in the browser before deleting the TS engine.

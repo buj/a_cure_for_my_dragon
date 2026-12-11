@@ -28,25 +28,32 @@ export {
 
   dec New : [World, Types.Pos, Rng] State
 
-  dec CharacterOf : [State] Character
-  dec WorldOf : [State] World
-  dec PosOf : [State] Types.Pos
-  dec TurnOf : [State] Nat
-  dec WheelOf : [State] Pages.Wheel
-  dec LastCaveOf : [State] Option<Types.Pos>
-  dec RecipesOf : [State] List<Recipes.Recipe>
-  dec GeneratorOf : [State] Recipes.Generator
-  dec RngOf : [State] Rng
+  // The state's fields by name: ask for a field as often as you like, or set one and get the
+  // updated fields back; `.state` gives the plain data again. For example
+  // `State.Fields(state).turn`, or `State.Fields(state).setTurn(turn).setPos(target).state`.
+  type Fields = iterative box choice {
+    .state => State,
+    .character => Character,
+    .world => World,
+    .pos => Types.Pos,
+    .turn => Nat,
+    .wheel => Pages.Wheel,
+    .lastCave => Option<Types.Pos>,
+    .recipes => List<Recipes.Recipe>,
+    .generator => Recipes.Generator,
+    .rng => Rng,
+    .setCharacter(Character) => self,
+    .setWorld(World) => self,
+    .setPos(Types.Pos) => self,
+    .setTurn(Nat) => self,
+    .setWheel(Pages.Wheel) => self,
+    .setLastCave(Option<Types.Pos>) => self,
+    .setRecipes(List<Recipes.Recipe>) => self,
+    .setGenerator(Recipes.Generator) => self,
+    .setRng(Rng) => self,
+  }
 
-  dec WithCharacter : [State, Character] State
-  dec WithWorld : [State, World] State
-  dec WithPos : [State, Types.Pos] State
-  dec WithTurn : [State, Nat] State
-  dec WithWheel : [State, Pages.Wheel] State
-  dec WithLastCave : [State, Option<Types.Pos>] State
-  dec WithRecipes : [State, List<Recipes.Recipe>] State
-  dec WithGenerator : [State, Recipes.Generator] State
-  dec WithRng : [State, Rng] State
+  dec Fields : [State] Fields
 
   // A random number in `0..n-1`, advancing the state's generator.
   dec Random : [State, Nat] (Nat) State
@@ -57,24 +64,29 @@ def New = [world, pos, rng] (
   Recipes.Initial, Recipes.InitialGenerator, rng,
 )!
 
-def CharacterOf = [(c, _, _, _, _, _, _, _, _)!] c
-def WorldOf = [(_, w, _, _, _, _, _, _, _)!] w
-def PosOf = [(_, _, p, _, _, _, _, _, _)!] p
-def TurnOf = [(_, _, _, t, _, _, _, _, _)!] t
-def WheelOf = [(_, _, _, _, wh, _, _, _, _)!] wh
-def LastCaveOf = [(_, _, _, _, _, lc, _, _, _)!] lc
-def RecipesOf = [(_, _, _, _, _, _, rs, _, _)!] rs
-def GeneratorOf = [(_, _, _, _, _, _, _, g, _)!] g
-def RngOf = [(_, _, _, _, _, _, _, _, r)!] r
+def Fields = [(character, world, pos, turn, wheel, lastCave, recipes, generator, rng)!] begin box case {
+  .state => (character, world, pos, turn, wheel, lastCave, recipes, generator, rng)!,
+  .character => character,
+  .world => world,
+  .pos => pos,
+  .turn => turn,
+  .wheel => wheel,
+  .lastCave => lastCave,
+  .recipes => recipes,
+  .generator => generator,
+  .rng => rng,
+  .setCharacter(character) => loop,
+  .setWorld(world) => loop,
+  .setPos(pos) => loop,
+  .setTurn(turn) => loop,
+  .setWheel(wheel) => loop,
+  .setLastCave(lastCave) => loop,
+  .setRecipes(recipes) => loop,
+  .setGenerator(generator) => loop,
+  .setRng(rng) => loop,
+}
 
-def WithCharacter = [(_, w, p, t, wh, lc, rs, g, r)!, c] (c, w, p, t, wh, lc, rs, g, r)!
-def WithWorld = [(c, _, p, t, wh, lc, rs, g, r)!, w] (c, w, p, t, wh, lc, rs, g, r)!
-def WithPos = [(c, w, _, t, wh, lc, rs, g, r)!, p] (c, w, p, t, wh, lc, rs, g, r)!
-def WithTurn = [(c, w, p, _, wh, lc, rs, g, r)!, t] (c, w, p, t, wh, lc, rs, g, r)!
-def WithWheel = [(c, w, p, t, _, lc, rs, g, r)!, wh] (c, w, p, t, wh, lc, rs, g, r)!
-def WithLastCave = [(c, w, p, t, wh, _, rs, g, r)!, lc] (c, w, p, t, wh, lc, rs, g, r)!
-def WithRecipes = [(c, w, p, t, wh, lc, _, g, r)!, rs] (c, w, p, t, wh, lc, rs, g, r)!
-def WithGenerator = [(c, w, p, t, wh, lc, rs, _, r)!, g] (c, w, p, t, wh, lc, rs, g, r)!
-def WithRng = [(c, w, p, t, wh, lc, rs, g, _)!, r] (c, w, p, t, wh, lc, rs, g, r)!
-
-def Random = [state, n] let (value) rng = Rng.Below(RngOf(state), n) in (value) WithRng(state, rng)
+def Random = [state, n]
+  let fields = Fields(state) in
+  let (value) rng = Rng.Below(fields.rng, n) in
+  (value) fields.setRng(rng).state

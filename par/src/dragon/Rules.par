@@ -141,33 +141,35 @@ def PlaceBuilding = [world, pos, resource] World.Get(world, pos).case {
 // ---- Moving ----
 
 dec Passable : [State] box [World.Cell] Bool
-def Passable = [state] let character = State.CharacterOf(state) in box [cell] Character.CanTraverse(character, cell)
+def Passable = [state] let character = State.Fields(state).character in box [cell] Character.CanTraverse(character, cell)
 
 def Destinations = [state] do {
-  let world = State.WorldOf(state)
-  let finished = Recipes.AllFinished(State.RecipesOf(state))
-  let speed = Character.Speed(State.CharacterOf(state))
-} in List.Filter(World.Destinations(world, State.PosOf(state), speed, Passable(state)), box [p] if {
+  let world = State.Fields(state).world
+  let finished = Recipes.AllFinished(State.Fields(state).recipes)
+  let speed = Character.Speed(State.Fields(state).character)
+} in List.Filter(World.Destinations(world, State.Fields(state).pos, speed, Passable(state)), box [p] if {
   World.Get(world, p) is .some(_, _, start)! and start == .chosen! => finished,
   else => .true!,
 })
 
-def MoveTo = [state, target] World.Get(State.WorldOf(state), target).case {
+def MoveTo = [state, target] World.Get(State.Fields(state).world, target).case {
   .some(terrain, object, start)! => if {
     object == .none! =>
-      let turn = State.TurnOf(state) + 1 in
-      .some state
-        ->State.WithTurn(turn)
-        ->State.WithPos(target)
-        ->State.WithWorld(World.Set(State.WorldOf(state), target, (terrain, .some .visited turn, start)!)),
+      let fields = State.Fields(state) in
+      let turn = fields.turn + 1 in
+      .some fields
+        .setTurn(turn)
+        .setPos(target)
+        .setWorld(World.Set(fields.world, target, (terrain, .some .visited turn, start)!))
+        .state,
     else => .none!,
   },
   .none! => .none!,
 }
 
 def Victory = [state] if {
-  Recipes.AllFinished(State.RecipesOf(state))
-    and World.Get(State.WorldOf(state), State.PosOf(state)) is .some(_, _, start)! =>
+  Recipes.AllFinished(State.Fields(state).recipes)
+    and World.Get(State.Fields(state).world, State.Fields(state).pos) is .some(_, _, start)! =>
     start == .chosen!,
   else => .false!,
 }
@@ -184,7 +186,7 @@ def DeadEnd = [state] if {
 
 // ---- Interacting ----
 
-def Neighbours = [state] World.Neighbours(State.WorldOf(state), State.PosOf(state))
+def Neighbours = [state] World.Neighbours(State.Fields(state).world, State.Fields(state).pos)
 
 def ProducedOn = [terrain] terrain.case {
   .mountain! => .some .honey!,
@@ -197,17 +199,19 @@ def ProducedOn = [terrain] terrain.case {
 def CanBuild = [state, pos] Build(state, pos) is .some _
 
 def Build = [state, pos] if {
-  World.Get(State.WorldOf(state), pos) is .some(terrain, object, start)!
+  World.Get(State.Fields(state).world, pos) is .some(terrain, object, start)!
     and object == .none!
     and ProducedOn(terrain) is .some resource
-    and Character.Trade(State.CharacterOf(state), Inventory.Rubies(1), Inventory.Empty) is .some character =>
-    .some state
-      ->State.WithCharacter(character)
-      ->State.WithWorld(World.Set(State.WorldOf(state), pos, (terrain, .some .production resource, start)!)),
+    and Character.Trade(State.Fields(state).character, Inventory.Rubies(1), Inventory.Empty) is .some character =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setCharacter(character)
+      .setWorld(World.Set(fields.world, pos, (terrain, .some .production resource, start)!))
+      .state,
   else => .none!,
 }
 
-def Gain = [state, items] State.WithCharacter(state, Character.Gain(State.CharacterOf(state), items))
+def Gain = [state, items] let fields = State.Fields(state) in fields.setCharacter(Character.Gain(fields.character, items)).state
 
 def Collect = [state, resource] Gain(state, Inventory.Goods(resource, 10))
 
@@ -247,8 +251,8 @@ def AllTrades = [kind] kind.case {
 def MarketTrades = [character, kind] List.Filter(AllTrades(kind), box [(cost, gain)!]
   Character.Trade(character, cost, gain) is .some _)
 
-def ApplyTrade = [state, (cost, gain)!] Character.Trade(State.CharacterOf(state), cost, gain).case {
-  .some character => .some State.WithCharacter(state, character),
+def ApplyTrade = [state, (cost, gain)!] Character.Trade(State.Fields(state).character, cost, gain).case {
+  .some character => .some State.Fields(state).setCharacter(character).state,
   .none! => .none!,
 }
 
@@ -263,7 +267,7 @@ def MerchantGives = [character, taken] let inventory = Character.InventoryOf(cha
   List.Filter(*(.bird!, .dragonfly!, .fish!, .mouse!), box [d] d != taken and Inventory.PageRoom(inventory, d) > 0)
 
 def MerchantTrade = [state, taken, given] do {
-  let character = State.CharacterOf(state)
+  let character = State.Fields(state).character
   let inventory = Character.InventoryOf(character)
   // A raw page is given away before a translated one.
   let cost = if {
@@ -273,7 +277,7 @@ def MerchantTrade = [state, taken, given] do {
 } in if {
   CanUseMerchant(character) and List.Contains(MerchantGives(character, taken), given)
     and Character.Trade(character, cost, Inventory.RawPages(given, 1)) is .some character =>
-    .some State.WithCharacter(state, character),
+    .some State.Fields(state).setCharacter(character).state,
   else => .none!,
 }
 
@@ -286,11 +290,11 @@ def Translatable = [character] let inventory = Character.InventoryOf(character) 
 }
 
 def Translate = [state, dialect] Character.Trade(
-  State.CharacterOf(state),
+  State.Fields(state).character,
   Inventory.Add(Inventory.Rubies(1), Inventory.RawPages(dialect, 1)),
   Inventory.TranslatedPages(dialect, 1),
 ).case {
-  .some character => .some State.WithCharacter(state, character),
+  .some character => .some State.Fields(state).setCharacter(character).state,
   .none! => .none!,
 }
 
@@ -300,19 +304,19 @@ def Learnable = [character, sage] if {
   else => .end!,
 }
 
-def Learn = [state, skill] Character.Trade(State.CharacterOf(state), Inventory.Rubies(1), Inventory.Empty).case {
-  .some character => .some State.WithCharacter(state, Character.WithSkill(character, skill)),
+def Learn = [state, skill] Character.Trade(State.Fields(state).character, Inventory.Rubies(1), Inventory.Empty).case {
+  .some character => .some State.Fields(state).setCharacter(Character.WithSkill(character, skill)).state,
   .none! => .none!,
 }
 
 // Caves
 
-def CaveExits = [state, pos] World.Destinations(State.WorldOf(state), pos, 1, Passable(state))
+def CaveExits = [state, pos] World.Destinations(State.Fields(state).world, pos, 1, Passable(state))
 
 def CanEnterCave = [state, pos] if {
-  not Character.HasSkill(State.CharacterOf(state), .spelunking!) => .false!,
-  State.LastCaveOf(state) == .some pos => .false!,
-  World.Get(State.WorldOf(state), pos) is .some(_, object, _)! and object == .some .cave! =>
+  not Character.HasSkill(State.Fields(state).character, .spelunking!) => .false!,
+  State.Fields(state).lastCave == .some pos => .false!,
+  World.Get(State.Fields(state).world, pos) is .some(_, object, _)! and object == .some .cave! =>
     List.Length(CaveExits(state, pos)) > 0,
   else => .false!,
 }
@@ -325,18 +329,18 @@ def Barrels = *(
 
 def Treasures = [character] List.Filter(Types.Artifacts, box [a] not Character.HasArtifact(character, a))
 
-def FindArtifact = [state, artifact] State.WithCharacter(state, Character.WithArtifact(State.CharacterOf(state), artifact))
+def FindArtifact = [state, artifact]
+  let fields = State.Fields(state) in fields.setCharacter(Character.WithArtifact(fields.character, artifact)).state
 
-def LeaveCave = [state, cave, exit] state
-  ->State.WithTurn(State.TurnOf(state) + 3)
-  ->State.WithLastCave(.some cave)
-  ->MoveTo(exit)
+def LeaveCave = [state, cave, exit]
+  let fields = State.Fields(state) in
+  MoveTo(fields.setTurn(fields.turn + 3).setLastCave(.some cave).state, exit)
 
 // Portals
 
 def PortalExits = [state, portal] if {
-  Character.HasArtifact(State.CharacterOf(state), .portalStone!) =>
-    let world = State.WorldOf(state) in
+  Character.HasArtifact(State.Fields(state).character, .portalStone!) =>
+    let world = State.Fields(state).world in
     World.Positions(world, box [(_, object, _)!] object == .some .portal!)
       ->List.Filter(box [p] p != portal)
       ->List.FlatMap(box [p] World.Destinations(world, p, 1, Passable(state)))
@@ -347,48 +351,46 @@ def PortalExits = [state, portal] if {
 // Villages
 
 def VillageAt = [state, pos] if {
-  World.Get(State.WorldOf(state), pos) is .some(_, object, _)! and object is .some o and o is .village v => .some v,
+  World.Get(State.Fields(state).world, pos) is .some(_, object, _)! and object is .some o and o is .village v => .some v,
   else => .none!,
 }
 
 dec WithVillage : [State, Types.Pos, Pages.Village] State
-def WithVillage = [state, pos, village] World.Get(State.WorldOf(state), pos).case {
-  .some(terrain, _, start)! => State.WithWorld(state, World.Set(State.WorldOf(state), pos, (terrain, .some .village village, start)!)),
+def WithVillage = [state, pos, village] World.Get(State.Fields(state).world, pos).case {
+  .some(terrain, _, start)! =>
+    let fields = State.Fields(state) in fields.setWorld(World.Set(fields.world, pos, (terrain, .some .village village, start)!)).state,
   .none! => state,
 }
 
 def RevealVillagePage = [state, pos, shift] if {
-  VillageAt(state, pos) is .some village and Pages.Draw(State.WheelOf(state), shift) is .some(page) wheel =>
-    .some(page) state
-      ->State.WithWheel(wheel)
-      ->WithVillage(pos, Pages.Reveal(village, page)),
+  VillageAt(state, pos) is .some village and Pages.Draw(State.Fields(state).wheel, shift) is .some(page) wheel =>
+    .some(page) WithVillage(State.Fields(state).setWheel(wheel).state, pos, Pages.Reveal(village, page)),
   else => .none!,
 }
 
 def BuyVillagePage = [state, pos] if {
   VillageAt(state, pos) is .some village
-    and Pages.Purchase(village, Character.InventoryOf(State.CharacterOf(state))) is .some(village, inventory)! =>
-    .some state
-      ->State.WithCharacter(Character.WithInventory(State.CharacterOf(state), inventory))
-      ->WithVillage(pos, village),
+    and Pages.Purchase(village, Character.InventoryOf(State.Fields(state).character)) is .some(village, inventory)! =>
+    let fields = State.Fields(state) in
+    .some WithVillage(fields.setCharacter(Character.WithInventory(fields.character, inventory)).state, pos, village),
   else => .none!,
 }
 
 // Marlon
 
 dec RecipeIndices : [State, box [Recipes.Recipe] Bool] List<Nat>
-def RecipeIndices = [state, where] List.FilterMap(List.Enumerate(State.RecipesOf(state)), box [(i) r] if {
+def RecipeIndices = [state, where] List.FilterMap(List.Enumerate(State.Fields(state).recipes), box [(i) r] if {
   where(r) => .some i,
   else => .none!,
 })
 
-def DialectRevealable = [state] let rubies = Inventory.RubiesOf(Character.InventoryOf(State.CharacterOf(state))) in
+def DialectRevealable = [state] let rubies = Inventory.RubiesOf(Character.InventoryOf(State.Fields(state).character)) in
   RecipeIndices(state, box [r] if {
     r is .unknown(_, price)! => rubies >= price,
     else => .false!,
   })
 
-def IngredientsRevealable = [state] let inventory = Character.InventoryOf(State.CharacterOf(state)) in
+def IngredientsRevealable = [state] let inventory = Character.InventoryOf(State.Fields(state).character) in
   RecipeIndices(state, box [r] if {
     r is .dialect(dialect, pages)! => Inventory.TranslatedOf(inventory, dialect) >= pages,
     else => .false!,
@@ -397,39 +399,45 @@ def IngredientsRevealable = [state] let inventory = Character.InventoryOf(State.
 def Contributable = [state] RecipeIndices(state, box [r] r is .collecting _)
 
 dec RecipeAt : [State, Nat] Option<Recipes.Recipe>
-def RecipeAt = [state, index] State.RecipesOf(state)->List.Drop(index)->List.First
+def RecipeAt = [state, index] State.Fields(state).recipes->List.Drop(index)->List.First
 
 dec Pay : [State, Inventory] Option<State>
-def Pay = [state, cost] Character.Trade(State.CharacterOf(state), cost, Inventory.Empty).case {
-  .some character => .some State.WithCharacter(state, character),
+def Pay = [state, cost] Character.Trade(State.Fields(state).character, cost, Inventory.Empty).case {
+  .some character => .some State.Fields(state).setCharacter(character).state,
   .none! => .none!,
 }
 
 def RevealDialect = [state, index, draw] if {
   RecipeAt(state, index) is .some recipe and recipe is .unknown(_, price)!
     and Pay(state, Inventory.Rubies(price)) is .some state
-    and Recipes.RevealDialect(recipe, State.GeneratorOf(state), draw) is .some(recipe, generator)! =>
-    .some state
-      ->State.WithGenerator(generator)
-      ->State.WithRecipes(Util.ReplaceAt(State.RecipesOf(state), index, recipe)),
+    and Recipes.RevealDialect(recipe, State.Fields(state).generator, draw) is .some(recipe, generator)! =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setGenerator(generator)
+      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+      .state,
   else => .none!,
 }
 
 def RevealIngredients = [state, index, pair, first, second] if {
   RecipeAt(state, index) is .some recipe and recipe is .dialect(dialect, pages)!
     and Pay(state, Inventory.TranslatedPages(dialect, pages)) is .some state
-    and Recipes.RevealIngredients(recipe, State.GeneratorOf(state), pair, first, second) is .some(recipe, generator)! =>
-    .some state
-      ->State.WithGenerator(generator)
-      ->State.WithRecipes(Util.ReplaceAt(State.RecipesOf(state), index, recipe)),
+    and Recipes.RevealIngredients(recipe, State.Fields(state).generator, pair, first, second) is .some(recipe, generator)! =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setGenerator(generator)
+      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+      .state,
   else => .none!,
 }
 
 def Contribute = [state, index, offered] if {
   RecipeAt(state, index) is .some recipe
-    and Recipes.Contribute(recipe, Character.InventoryOf(State.CharacterOf(state)), offered) is .some(recipe, inventory)! =>
-    .some state
-      ->State.WithCharacter(Character.WithInventory(State.CharacterOf(state), inventory))
-      ->State.WithRecipes(Util.ReplaceAt(State.RecipesOf(state), index, recipe)),
+    and Recipes.Contribute(recipe, Character.InventoryOf(State.Fields(state).character), offered) is .some(recipe, inventory)! =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setCharacter(Character.WithInventory(fields.character, inventory))
+      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+      .state,
   else => .none!,
 }

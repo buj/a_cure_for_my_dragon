@@ -11,7 +11,7 @@
 | `Pages` | The lost-pages wheel and villages selling pages |
 | `Recipes` | The four recipe stages, the recipe generator, contributing ingredients |
 | `Rng` | A seeded 48-bit LCG; its state lives in the game state |
-| `State` | The whole game state (a tuple) with accessors |
+| `State` | The whole game state: a plain tuple, plus `State.Fields`, a record object to read and set fields by name |
 | `Rules` | Setup, moving, victory, and every interaction: what's legal now, and applying a choice |
 
 Randomness enters `Rules` as already-drawn numbers; the game session (Phase 2) decides when to draw,
