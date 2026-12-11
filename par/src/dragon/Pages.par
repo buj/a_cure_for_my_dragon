@@ -1,0 +1,109 @@
+// Lost book pages: the wheel they are drawn from, and the villages that sell them.
+export module Pages
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  dragon/Inventory
+  dragon/Types
+  dragon/Util
+}
+
+export {
+  // A page in some dialect, bought with one kind of good.
+  type LostPage = (Types.Dialect, Types.Resource)!
+
+  // The remaining pages, and the wheel's current position.
+  type Wheel = (List<LostPage>, Nat)!
+
+  // (page, price in goods of the page's kind, purchased?)
+  type VillagePage = (LostPage, Nat, Bool)!
+
+  // The pages a village has revealed so far: at most two, in order.
+  type Village = List<VillagePage>
+
+  dec InitialWheel : Wheel
+
+  // Draws a page `shift` steps (0..=MaxShift) past the wheel's position. `.none!` when empty.
+  dec Draw : [Wheel, Nat] Option<(LostPage) Wheel>
+  dec MaxShift : Nat
+
+  dec EmptyVillage : Village
+
+  // Whether a new page must be drawn: nothing is on sale and fewer than two pages were revealed.
+  // So a village reveals its first page when first visited, and its second once the first is bought.
+  dec NeedsReveal : [Village] Bool
+  // Adds a newly drawn page for sale, priced by its position (1, then 2).
+  dec Reveal : [Village, LostPage] Village
+
+  // The page currently for sale, if any.
+  dec OnSale : [Village] Option<VillagePage>
+
+  // Buys the page on sale: pays its price, gains a raw page (lost if the dialect is already full,
+  // see `Inventory.MaxPages`). `.none!` if nothing is on sale or the price can't be paid.
+  dec Purchase : [Village, Inventory] Option<(Village, Inventory)!>
+}
+
+def InitialWheel = (*(
+  (.dragonfly!, .mushroom!)!,
+  (.fish!, .waterlily!)!,
+  (.mouse!, .honey!)!,
+  (.bird!, .mushroom!)!,
+  (.dragonfly!, .waterlily!)!,
+  (.fish!, .honey!)!,
+  (.mouse!, .mushroom!)!,
+  (.bird!, .waterlily!)!,
+  (.dragonfly!, .honey!)!,
+  (.fish!, .mushroom!)!,
+  (.mouse!, .waterlily!)!,
+  (.bird!, .honey!)!,
+  (.dragonfly!, .mushroom!)!,
+  (.fish!, .waterlily!)!,
+  (.mouse!, .honey!)!,
+  (.bird!, .mushroom!)!,
+), 0)!
+
+def MaxShift = 5
+
+def Draw = [(pages, position)!, shift]
+  let length = List.Length(pages) in
+  if {
+    length == 0 => .none!,
+    else =>
+      let index = Nat.Mod(position + shift, length) in
+      Util.TakeAt(pages, index).case {
+        .none! => .none!,
+        .some(page) rest => .some(page) (rest, if {
+          length > 1 => Nat.Mod(index, Nat.Max(1, length - 1)),
+          else => 0,
+        })!,
+      },
+  }
+
+def EmptyVillage = .end!
+
+def NeedsReveal = [village] if {
+  OnSale(village) is .some _ => .false!,
+  else => List.Length(village) < 2,
+}
+
+def Reveal = [village, page] Util.Append(village, *((page, List.Length(village) + 1, .false!)!))
+
+def OnSale = [village] if {
+  List.Last(village) is .some(page, price, purchased)! and purchased == .false! =>
+    .some (page, price, purchased)!,
+  else => .none!,
+}
+
+def Purchase = [village, inventory] OnSale(village).case {
+  .none! => .none!,
+  .some ((dialect, good)!, price, _)! =>
+    Inventory.Subtract(inventory, Inventory.Goods(good, price)).case {
+      .none! => .none!,
+      .some paid =>
+        let bought = Util.ReplaceAt(village, Nat.Max(0, List.Length(village) - 1), ((dialect, good)!, price, .true!)!) in
+        .some (bought, Inventory.LimitPages(Inventory.Add(paid, Inventory.RawPages(dialect, 1))))!,
+    },
+}

@@ -1,0 +1,34 @@
+// Small list helpers the rules need and the core library doesn't have.
+export module Util
+
+import {
+  @core/List
+  @core/Nat
+  @core/Option
+}
+
+export {
+  // The element at `index` together with the list without it; `.none!` if out of range.
+  dec TakeAt : [<a: data> List<a>, Nat] Option<(a) List<a>>
+
+  // Replaces the element at `index` (no change if out of range).
+  dec ReplaceAt : [<a: data> List<a>, Nat, a] List<a>
+
+  // `a ++ b`.
+  dec Append : [<a> List<a>, List<a>] List<a>
+}
+
+def TakeAt = [<a: data> list, index]
+  let indexed = List.Enumerate(list) in
+  List.Find(indexed, box [(i) _] i == index).case {
+    .none! => .none!,
+    .some(_) x => .some(x) List.FilterMap(indexed, box [(i) y] if {
+      i == index => .none!,
+      else => .some y,
+    }),
+  }
+
+def ReplaceAt = [<a: data> list, index, value]
+  List.Map(List.Enumerate(list), box [(i) y] if { i == index => value, else => y })
+
+def Append = [<a> a, b] List.Concat(*(a, b))

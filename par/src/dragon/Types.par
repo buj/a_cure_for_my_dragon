@@ -1,0 +1,65 @@
+// The game's basic vocabulary. Everything here is plain data (`data`-constrained),
+// so values can be compared with `==` and read back by the browser host.
+export module Types
+
+import {
+  @core/Bool
+  @core/Int
+  @core/List
+}
+
+export {
+  type Resource = either { .honey!, .mushroom!, .waterlily! }
+
+  type Dialect = either { .dragonfly!, .mouse!, .fish!, .bird! }
+
+  type Skill = either {
+    .heftyPockets!,
+    .negotiation!,
+    .woodlandExplorer!,
+    .swiftBoots!,
+    .spelunking!,
+    .mountaineering!,
+  }
+
+  type Artifact = either { .leatherBackpack!, .portalStone!, .goldenDie! }
+
+  type SageId = either { .withChimney!, .sharpRoof!, .smoothRoof! }
+
+  // A hex on the board, `(x, y)!`. `x` may be negative: the map extends to the left of column 0.
+  type Pos = (Int, Int)!
+
+  dec Resources : List<Resource>
+  dec Dialects : List<Dialect>
+  dec Artifacts : List<Artifact>
+
+  // The two skills each sage can teach.
+  dec SageSkills : [SageId] List<Skill>
+
+  // The six neighbours of a hex, in a fixed order.
+  dec Adjacent : [Pos] List<Pos>
+  dec AreAdjacent : [Pos, Pos] Bool
+}
+
+def Resources = *(.honey!, .mushroom!, .waterlily!)
+
+def Dialects = *(.dragonfly!, .mouse!, .fish!, .bird!)
+
+def Artifacts = *(.goldenDie!, .leatherBackpack!, .portalStone!)
+
+def SageSkills = [sage] sage.case {
+  .withChimney! => *(.heftyPockets!, .negotiation!),
+  .smoothRoof! => *(.woodlandExplorer!, .swiftBoots!),
+  .sharpRoof! => *(.mountaineering!, .spelunking!),
+}
+
+def Adjacent = [(x, y)!] *(
+  (x, y + 1)!,
+  (x - 1, y)!,
+  (x - 1, y - 1)!,
+  (x, y - 1)!,
+  (x + 1, y)!,
+  (x + 1, y + 1)!,
+)
+
+def AreAdjacent = [a, b] List.Contains(Adjacent(a), b)

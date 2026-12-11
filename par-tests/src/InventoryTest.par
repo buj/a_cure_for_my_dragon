@@ -1,0 +1,45 @@
+module InventoryTest
+
+import {
+  @core/Bool
+  @core/Nat
+  @core/Option
+  @core/Test
+  @game/dragon/Inventory
+  @game/dragon/Types
+}
+
+def TestAddAndSubtract: [Test] ! = [test] do {
+  let honey: Types.Resource = .honey!
+  let fish: Types.Dialect = .fish!
+  let inv = Inventory.Add(Inventory.Initial, Inventory.Goods(honey, 3))
+  test.check("add keeps rubies", Inventory.RubiesOf(inv) == 2)
+  test.check("add goods", Inventory.GoodsOf(inv, honey) == 3)
+
+  let paid = Inventory.Subtract(inv, Inventory.Add(Inventory.Rubies(1), Inventory.Goods(honey, 2)))
+  test.check("subtract", paid == .some (1, (1, 0, 0)!, Inventory.NoPages, Inventory.NoPages)!)
+  test.check("cannot overdraw goods", Inventory.Subtract(inv, Inventory.Goods(honey, 4)) == .none!)
+  test.check("cannot overdraw pages", Inventory.Subtract(inv, Inventory.RawPages(fish, 1)) == .none!)
+  test.check("subtract nothing", Inventory.Subtract(inv, Inventory.Empty) == .some inv)
+} in !
+
+def TestLimit: [Test] ! = [test] do {
+  let mushroom: Types.Resource = .mushroom!
+  let bird: Types.Dialect = .bird!
+  let big = Inventory.Add(
+    Inventory.Add(Inventory.Rubies(9), Inventory.Goods(mushroom, 10)),
+    Inventory.Add(Inventory.RawPages(bird, 7), Inventory.TranslatedPages(bird, 5)),
+  )
+  let limited = Inventory.Limit(big, 3)
+  test.check("rubies capped", Inventory.RubiesOf(limited) == 3)
+  test.check("goods capped", Inventory.GoodsOf(limited, mushroom) == 3)
+  // The sheet has 4 circles per dialect: raw and translated pages share them.
+  test.check("translated pages capped at 4", Inventory.TranslatedOf(limited, bird) == 4)
+  test.check("no room left for raw pages", Inventory.RawOf(limited, bird) == 0)
+
+  let mixed = Inventory.Add(Inventory.RawPages(bird, 3), Inventory.TranslatedPages(bird, 2))
+  test.check("excess raw pages dropped", Inventory.RawOf(Inventory.LimitPages(mixed), bird) == 2)
+  test.check("translated pages kept", Inventory.TranslatedOf(Inventory.LimitPages(mixed), bird) == 2)
+  test.check("room", Inventory.PageRoom(Inventory.RawPages(bird, 1), bird) == 3)
+  test.check("no room", Inventory.PageRoom(mixed, bird) == 0)
+} in !
