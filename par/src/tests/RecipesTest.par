@@ -1,0 +1,63 @@
+module RecipesTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  dragon/Inventory
+  dragon/Recipes
+  dragon/Types
+}
+
+def TestReveal: [Test] ! = [test] do {
+  let first = List.First(Recipes.Initial)
+  test.check("first recipe: 4 pages, 1 ruby", first == .some .unknown (4, 1)!)
+  let gen = Recipes.InitialGenerator
+  let fish: Types.Dialect = .fish!
+  if {
+    first is .some recipe and Recipes.RevealDialect(recipe, gen, 2) is .some(recipe, gen)! => {
+      test.check("drew the third dialect", recipe == .dialect (fish, 4)!)
+      let (dialects, _, _)! = gen
+      test.check("three dialects left", List.Length(dialects) == 3)
+      test.check("can't reveal the dialect twice", Recipes.RevealDialect(recipe, gen, 0) == .none!)
+      if {
+        Recipes.RevealIngredients(recipe, gen, 1, 0, 4) is .some(recipe, gen)! => {
+          // pair 1 = (waterlily, mushroom); amount 0 = 1; then index 4 of (2, 2, 3, 3, 4) = 4
+          test.check("ingredients", recipe == .collecting (fish, 4, (0, 4, 1)!, (0, 0, 0)!)!)
+          let (_, pairs, amounts)! = gen
+          test.check("two pairs left", List.Length(pairs) == 2)
+          test.check("amounts left", amounts == *(2, 2, 3, 3))
+        }
+        else => { test.check("ingredients revealed", .false!) }
+      }
+    }
+    else => { test.check("dialect revealed", .false!) }
+  }
+} in !
+
+def TestContribute: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let recipe: Recipes.Recipe = .collecting (fish, 4, (0, 4, 1)!, (0, 0, 0)!)!
+  let inv = Inventory.Add(Inventory.Goods(.mushroom!, 3), Inventory.Add(Inventory.Goods(.waterlily!, 2), Inventory.Goods(.honey!, 2)))
+  if {
+    Recipes.Contribute(recipe, inv, (2, 3, 2)!) is .some(recipe, inv)! => {
+      test.check("only needed goods are taken", recipe == .collecting (fish, 4, (0, 4, 1)!, (0, 3, 1)!)!)
+      test.check("honey untouched", Inventory.GoodsOf(inv, .honey!) == 2)
+      test.check("one waterlily left", Inventory.GoodsOf(inv, .waterlily!) == 1)
+      test.check("no mushrooms left", Inventory.GoodsOf(inv, .mushroom!) == 0)
+      let inv = Inventory.Add(inv, Inventory.Goods(.mushroom!, 2))
+      if {
+        Recipes.Contribute(recipe, inv, (0, 2, 0)!) is .some(recipe, inv)! => {
+          test.check("finished", recipe == .finished (fish, 4, (0, 4, 1)!)!)
+          test.check("only one more mushroom taken", Inventory.GoodsOf(inv, .mushroom!) == 1)
+        }
+        else => { test.check("second contribution", .false!) }
+      }
+    }
+    else => { test.check("first contribution", .false!) }
+  }
+  test.check("can't contribute to an unknown recipe", Recipes.Contribute(.unknown (2, 3)!, inv, (1, 1, 1)!) == .none!)
+  test.check("not all finished", not Recipes.AllFinished(Recipes.Initial))
+} in !

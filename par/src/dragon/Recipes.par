@@ -1,0 +1,101 @@
+// The three recipes for the dragon's cure, and how they are revealed and completed.
+module Recipes
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  dragon/Inventory
+  dragon/Types
+  dragon/Util
+}
+
+export {
+  // A recipe goes through four stages, left to right.
+  type Recipe = either {
+    // Nothing known yet: (pages needed, ruby price to reveal the dialect).
+    .unknown (Nat, Nat)!,
+    // Dialect known: (dialect, translated pages needed to reveal the ingredients).
+    .dialect (Types.Dialect, Nat)!,
+    // Ingredients known: (dialect, pages, required goods, goods given so far).
+    .collecting (Types.Dialect, Nat, Inventory.PerResource, Inventory.PerResource)!,
+    // Everything given: (dialect, pages, required goods).
+    .finished (Types.Dialect, Nat, Inventory.PerResource)!,
+  }
+
+  // What's left to draw from: dialects, ingredient pairs, and ingredient amounts.
+  type Generator = (List<Types.Dialect>, List<(Types.Resource, Types.Resource)!>, List<Nat>)!
+
+  dec Initial : List<Recipe>
+  dec InitialGenerator : Generator
+
+  // `.unknown` → `.dialect`, drawing the dialect at `index` from the remaining ones.
+  dec RevealDialect : [Recipe, Generator, Nat] Option<(Recipe, Generator)!>
+
+  // `.dialect` → `.collecting`, drawing an ingredient pair and then two amounts (by index).
+  dec RevealIngredients : [Recipe, Generator, Nat, Nat, Nat] Option<(Recipe, Generator)!>
+
+  // Gives goods towards a `.collecting` recipe: for each good, as much as offered, held,
+  // and still needed. Becomes `.finished` once everything is given.
+  dec Contribute : [Recipe, Inventory, Inventory.PerResource] Option<(Recipe, Inventory)!>
+
+  dec IsFinished : [Recipe] Bool
+  dec AllFinished : [List<Recipe>] Bool
+}
+
+def Initial = *(.unknown (4, 1)!, .unknown (3, 2)!, .unknown (2, 3)!)
+
+def InitialGenerator = (
+  *(.bird!, .dragonfly!, .fish!, .mouse!),
+  *((.honey!, .waterlily!)!, (.waterlily!, .mushroom!)!, (.mushroom!, .honey!)!),
+  *(1, 2, 2, 3, 3, 4),
+)!
+
+def RevealDialect = [recipe, (dialects, pairs, amounts)!, index] if {
+  recipe is .unknown(pages, _)! and Util.TakeAt(dialects, index) is .some(dialect) rest =>
+    .some (.dialect (dialect, pages)!, (rest, pairs, amounts)!)!,
+  else => .none!,
+}
+
+def RevealIngredients = [recipe, (dialects, pairs, amounts)!, pairIndex, firstIndex, secondIndex] if {
+  recipe is .dialect(dialect, pages)!
+    and Util.TakeAt(pairs, pairIndex) is .some((first, second)!) pairs
+    and Util.TakeAt(amounts, firstIndex) is .some(firstAmount) amounts
+    and Util.TakeAt(amounts, secondIndex) is .some(secondAmount) amounts =>
+    let required = Inventory.SetResource(
+      Inventory.SetResource(Inventory.NoResources, first, firstAmount),
+      second,
+      secondAmount,
+    ) in
+    .some (.collecting (dialect, pages, required, Inventory.NoResources)!, (dialects, pairs, amounts)!)!,
+  else => .none!,
+}
+
+def Contribute = [recipe, inventory, offered] if {
+  recipe is .collecting(dialect, pages, required, collected)! =>
+    let given = List.Map(Types.Resources, box [r] (r, Nat.Min(
+      Inventory.GetResource(offered, r),
+      Nat.Min(
+        Inventory.GoodsOf(inventory, r),
+        Nat.Max(0, Inventory.GetResource(required, r) - Inventory.GetResource(collected, r)),
+      ),
+    ))!) in
+    let collected = List.ForEach(collected, given, box [acc, (r, n)!]
+      Inventory.SetResource(acc, r, Inventory.GetResource(acc, r) + n)) in
+    let spent = List.ForEach(Inventory.Empty, given, box [acc, (r, n)!]
+      Inventory.Add(acc, Inventory.Goods(r, n))) in
+    Inventory.Subtract(inventory, spent).case {
+      .none! => .none!,
+      .some inventory => .some (if {
+        List.All(Types.Resources, box [r] Inventory.GetResource(collected, r) >= Inventory.GetResource(required, r)) =>
+          .finished (dialect, pages, required)!,
+        else => .collecting (dialect, pages, required, collected)!,
+      }, inventory)!,
+    },
+  else => .none!,
+}
+
+def IsFinished = [recipe] recipe is .finished _
+
+def AllFinished = [recipes] List.All(recipes, box [r] IsFinished(r))

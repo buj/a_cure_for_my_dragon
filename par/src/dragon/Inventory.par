@@ -1,0 +1,131 @@
+// What the player carries: rubies, alchemical goods, and raw/translated book pages.
+module Inventory
+
+import {
+  @core/Bool
+  @core/Nat
+  @core/Option
+  dragon/Types
+}
+
+export {
+  // One count per resource: (honey, mushroom, waterlily).
+  type PerResource = (Nat, Nat, Nat)!
+
+  // One count per dialect: (dragonfly, mouse, fish, bird).
+  type PerDialect = (Nat, Nat, Nat, Nat)!
+
+  // (rubies, goods, raw pages, translated pages). Also used for costs and gains of trades.
+  type Inventory = (Nat, PerResource, PerDialect, PerDialect)!
+
+  dec GetResource : [PerResource, Types.Resource] Nat
+  dec SetResource : [PerResource, Types.Resource, Nat] PerResource
+  dec GetDialect : [PerDialect, Types.Dialect] Nat
+  dec SetDialect : [PerDialect, Types.Dialect, Nat] PerDialect
+
+  dec NoResources : PerResource
+  dec NoPages : PerDialect
+
+  // The starting inventory: two rubies.
+  dec Initial : Inventory
+  dec Empty : Inventory
+
+  // Single-item inventories, combined with `Add` to describe costs and gains.
+  dec Rubies : [Nat] Inventory
+  dec Goods : [Types.Resource, Nat] Inventory
+  dec RawPages : [Types.Dialect, Nat] Inventory
+  dec TranslatedPages : [Types.Dialect, Nat] Inventory
+
+  dec Add : [Inventory, Inventory] Inventory
+  // `.none!` if any count would go below zero.
+  dec Subtract : [Inventory, Inventory] Option<Inventory>
+  // Caps rubies and goods at `capacity`, and pages at 4 per dialect.
+  dec Limit : [Inventory, Nat] Inventory
+
+  // How many of a good / raw page / translated page the inventory holds.
+  dec GoodsOf : [Inventory, Types.Resource] Nat
+  dec RawOf : [Inventory, Types.Dialect] Nat
+  dec TranslatedOf : [Inventory, Types.Dialect] Nat
+  dec RubiesOf : [Inventory] Nat
+}
+
+def GetResource = [(honey, mushroom, waterlily)!, r] r.case {
+  .honey! => honey,
+  .mushroom! => mushroom,
+  .waterlily! => waterlily,
+}
+
+def SetResource = [(honey, mushroom, waterlily)!, r, n] r.case {
+  .honey! => (n, mushroom, waterlily)!,
+  .mushroom! => (honey, n, waterlily)!,
+  .waterlily! => (honey, mushroom, n)!,
+}
+
+def GetDialect = [(dragonfly, mouse, fish, bird)!, d] d.case {
+  .dragonfly! => dragonfly,
+  .mouse! => mouse,
+  .fish! => fish,
+  .bird! => bird,
+}
+
+def SetDialect = [(dragonfly, mouse, fish, bird)!, d, n] d.case {
+  .dragonfly! => (n, mouse, fish, bird)!,
+  .mouse! => (dragonfly, n, fish, bird)!,
+  .fish! => (dragonfly, mouse, n, bird)!,
+  .bird! => (dragonfly, mouse, fish, n)!,
+}
+
+def NoResources = (0, 0, 0)!
+
+def NoPages = (0, 0, 0, 0)!
+
+def Empty = (0, NoResources, NoPages, NoPages)!
+
+def Initial = Rubies(2)
+
+def Rubies = [n] (n, NoResources, NoPages, NoPages)!
+
+def Goods = [r, n] (0, SetResource(NoResources, r, n), NoPages, NoPages)!
+
+def RawPages = [d, n] (0, NoResources, SetDialect(NoPages, d, n), NoPages)!
+
+def TranslatedPages = [d, n] (0, NoResources, NoPages, SetDialect(NoPages, d, n))!
+
+// Componentwise helpers over the two count tables.
+dec ZipResources : [PerResource, PerResource, box [Nat, Nat] Nat] PerResource
+def ZipResources = [(a1, a2, a3)!, (b1, b2, b3)!, f] (f(a1, b1), f(a2, b2), f(a3, b3))!
+
+dec ZipDialects : [PerDialect, PerDialect, box [Nat, Nat] Nat] PerDialect
+def ZipDialects = [(a1, a2, a3, a4)!, (b1, b2, b3, b4)!, f]
+  (f(a1, b1), f(a2, b2), f(a3, b3), f(a4, b4))!
+
+dec Zip : [Inventory, Inventory, box [Nat, Nat] Nat] Inventory
+def Zip = [(r1, g1, p1, t1)!, (r2, g2, p2, t2)!, f]
+  (f(r1, r2), ZipResources(g1, g2, f), ZipDialects(p1, p2, f), ZipDialects(t1, t2, f))!
+
+def Add = [a, b] Zip(a, b, box [x, y] x + y)
+
+// Covers `b` if no count of `b` exceeds the matching count of `a`.
+dec Covers : [Inventory, Inventory] Bool
+def Covers = [a, b]
+  Zip(b, a, box [x, y] if { x > y => 1, else => 0 }) == Empty
+
+def Subtract = [a, b] if {
+  Covers(a, b) => .some Zip(a, b, box [x, y] Nat.Max(0, x - y)),
+  else => .none!,
+}
+
+def Limit = [(rubies, goods, raw, translated)!, capacity] (
+  Nat.Min(rubies, capacity),
+  ZipResources(goods, NoResources, box [x, _] Nat.Min(x, capacity)),
+  ZipDialects(raw, NoPages, box [x, _] Nat.Min(x, 4)),
+  ZipDialects(translated, NoPages, box [x, _] Nat.Min(x, 4)),
+)!
+
+def GoodsOf = [(_, goods, _, _)!, r] GetResource(goods, r)
+
+def RawOf = [(_, _, raw, _)!, d] GetDialect(raw, d)
+
+def TranslatedOf = [(_, _, _, translated)!, d] GetDialect(translated, d)
+
+def RubiesOf = [(rubies, _, _, _)!] rubies

@@ -1,0 +1,30 @@
+// A small deterministic random number generator (48-bit linear congruential, as in java.util.Random).
+// Its state is plain data that lives inside the game state, so saves and undo need no special care.
+module Rng
+
+import {
+  @core/Char
+  @core/List
+  @core/Nat
+  @core/String
+}
+
+export {
+  type Rng = Nat
+
+  // A generator seeded from any text (the seed box in the UI).
+  dec FromSeed : [String] Rng
+
+  // A number in `0..n-1` (`0` when `n` is 0), and the advanced generator.
+  dec Below : [Rng, Nat] (Nat) Rng
+}
+
+def Modulus = 281474976710656  // 2^48
+
+dec Step : [Rng] Rng
+def Step = [s] Nat.Mod(s * 25214903917 + 11, Modulus)
+
+def FromSeed = [seed] Step(List.ForEach(0, String.Chars(seed), box [h, c] Nat.Mod(h * 31 + Char.Code(c), Modulus)))
+
+// Uses the high bits, which are the good ones for an LCG.
+def Below = [rng, n] let rng = Step(rng) in (Nat.Mod(rng / 131072, Nat.Max(1, n))) rng

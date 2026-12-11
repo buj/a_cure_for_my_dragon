@@ -1,0 +1,82 @@
+module PagesTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  dragon/Inventory
+  dragon/Pages
+  dragon/Types
+  dragon/Util
+}
+
+def TestUtil: [Test] ! = [test] do {
+  let xs: List<Nat> = *(10, 11, 12)
+  test.check("take middle", Util.TakeAt(xs, 1) == .some(11) *(10, 12))
+  test.check("take out of range", Util.TakeAt(xs, 3) == .none!)
+  test.check("replace", Util.ReplaceAt(xs, 2, 99) == *(10, 11, 99))
+  test.check("append", Util.Append(xs, *(13)) == *(10, 11, 12, 13))
+} in !
+
+def TestDraw: [Test] ! = [test] do {
+  // Same algorithm as the TypeScript LostPagesGenerator: index = (position + shift) mod length,
+  // and the new position is index mod (length - 1).
+  let first = Pages.Draw(Pages.InitialWheel, 3)
+  let bird: Pages.LostPage = (.bird!, .mushroom!)!
+  let dragonfly: Pages.LostPage = (.dragonfly!, .waterlily!)!
+  if {
+    first is .some(page) wheel => {
+      test.check("draws the 4th page", page == bird)
+      let (pages, position)! = wheel
+      test.check("one page fewer", List.Length(pages) == 15)
+      test.check("position moves to index mod 15", position == 3)
+      let second = Pages.Draw((pages, position)!, 0)
+      test.check("next page is the old 5th", second is .some(p) _ and p == dragonfly)
+    }
+    else => { test.check("first draw succeeds", .false!) }
+  }
+
+  let last: Pages.Wheel = (*((.fish!, .honey!)!), 7)!
+  test.check("last page, position resets", Pages.Draw(last, 4) == .some((.fish!, .honey!)!) (.end!, 0)!)
+  let empty: Pages.Wheel = (.end!, 0)!
+  test.check("empty wheel", Pages.Draw(empty, 0) == .none!)
+} in !
+
+def TestVillage: [Test] ! = [test] do {
+  let page: Pages.LostPage = (.mouse!, .honey!)!
+  let page2: Pages.LostPage = (.fish!, .waterlily!)!
+  let honey: Types.Resource = .honey!
+  let waterlily: Types.Resource = .waterlily!
+  let mouse: Types.Dialect = .mouse!
+
+  let village = Pages.EmptyVillage
+  test.check("new village needs a reveal", Pages.NeedsReveal(village))
+  let village = Pages.Reveal(village, page)
+  test.check("first page costs 1", Pages.OnSale(village) == .some (page, 1, .false!)!)
+  test.check("no reveal while on sale", Pages.NeedsReveal(village) == .false!)
+  test.check("can't buy without honey", Pages.Purchase(village, Inventory.Initial) == .none!)
+
+  let rich = Inventory.Add(Inventory.Initial, Inventory.Add(Inventory.Goods(honey, 2), Inventory.Goods(waterlily, 1)))
+  if {
+    Pages.Purchase(village, rich) is .some(village, inv)! => {
+      test.check("paid one honey", Inventory.GoodsOf(inv, honey) == 1)
+      test.check("got a mouse page", Inventory.RawOf(inv, mouse) == 1)
+      test.check("nothing on sale after buying", Pages.OnSale(village) == .none!)
+      test.check("second page gets revealed", Pages.NeedsReveal(village))
+      let village = Pages.Reveal(village, page2)
+      test.check("second page costs 2", Pages.OnSale(village) == .some (page2, 2, .false!)!)
+      test.check("one waterlily isn't enough", Pages.Purchase(village, inv) == .none!)
+      let inv = Inventory.Add(inv, Inventory.Goods(waterlily, 1))
+      if {
+        Pages.Purchase(village, inv) is .some(village, _)! => {
+          test.check("sold out: no more reveals", Pages.NeedsReveal(village) == .false!)
+          test.check("sold out: nothing on sale", Pages.OnSale(village) == .none!)
+        }
+        else => { test.check("buying the second page", .false!) }
+      }
+    }
+    else => { test.check("buying the first page", .false!) }
+  }
+} in !

@@ -1,0 +1,197 @@
+module RulesTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  dragon/Character
+  dragon/Inventory
+  dragon/Pages
+  dragon/Recipes
+  dragon/Rng
+  dragon/Rules
+  dragon/State
+  dragon/Types
+  dragon/World
+}
+
+// Start at (-5, 0); buildings at (0, 5) honey, (4, 8) waterlily, (-8, 3) mushroom.
+dec NewGame : State
+def NewGame = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed("test"))
+
+def TestSetup: [Test] ! = [test] do {
+  let world = World.Default
+  let starts: List<Types.Pos> = *((-5, 0)!, (-3, 13)!, (8, 11)!)
+  test.check("start candidates", List.Sort(Rules.StartCandidates(world)) == starts)
+  test.check("honey on a free mountain", List.Contains(Rules.BuildingSites(world, .honey!), (0, 5)!))
+  test.check("not in a cave", not List.Contains(Rules.BuildingSites(world, .honey!), (0, 11)!))
+  test.check("waterlily on a lake", List.Contains(Rules.BuildingSites(world, .waterlily!), (4, 8)!))
+  test.check("mushroom in a forest", List.Contains(Rules.BuildingSites(world, .mushroom!), (-8, 3)!))
+  test.check("no forest village", not List.Contains(Rules.BuildingSites(world, .mushroom!), (-8, 4)!))
+
+  let state = NewGame
+  test.check("home is marked", World.Get(State.WorldOf(state), (-5, 0)!) == .some (.plains!, .none!, .chosen!)!)
+  test.check("honey building placed", World.Get(State.WorldOf(state), (0, 5)!) == .some (.mountain!, .some .production .honey!, .no!)!)
+  test.check("turn 0", State.TurnOf(state) == 0)
+  test.check("not won yet", not Rules.Victory(state))
+} in !
+
+def TestMoving: [Test] ! = [test] do {
+  let state = NewGame
+  // Two steps over plains from (-5, 0), minus home itself.
+  let expected: List<Types.Pos> = *(
+    (-7, 0)!, (-6, 0)!, (-6, 1)!, (-5, 1)!, (-5, 2)!, (-4, 0)!, (-4, 1)!, (-4, 2)!, (-3, 0)!, (-3, 1)!,
+  )
+  test.check("destinations", List.Sort(Rules.Destinations(state)) == expected)
+  if {
+    Rules.MoveTo(state, (-4, 1)!) is .some state => {
+      test.check("turn 1", State.TurnOf(state) == 1)
+      test.check("moved", State.PosOf(state) == (-4, 1)!)
+      test.check("hex marked visited", World.Get(State.WorldOf(state), (-4, 1)!) == .some (.plains!, .some .visited 1, .no!)!)
+      test.check("can't move onto a visited hex", Rules.MoveTo(state, (-4, 1)!) == .none!)
+      test.check("home is a neighbour", List.Contains(List.Map(Rules.Neighbours(state), box [(p, _)!] p), (-5, 0)!))
+      test.check("can't go home before the cure is ready", not List.Contains(Rules.Destinations(state), (-5, 0)!))
+    }
+    else => { test.check("move", .false!) }
+  }
+} in !
+
+def TestBuildAndTrade: [Test] ! = [test] do {
+  let state = NewGame
+  test.check("can build on a lake", Rules.CanBuild(state, (-3, 2)!))
+  test.check("can't build on plains", not Rules.CanBuild(state, (-3, 1)!))
+  if {
+    Rules.Build(state, (-3, 2)!) is .some state => {
+      let inventory = Character.InventoryOf(State.CharacterOf(state))
+      test.check("building costs a ruby", Inventory.RubiesOf(inventory) == 1)
+      test.check("building placed", World.Get(State.WorldOf(state), (-3, 2)!) == .some (.lake!, .some .production .waterlily!, .no!)!)
+      let state = Rules.Collect(state, .waterlily!)
+      test.check("collect up to capacity", Inventory.GoodsOf(Character.InventoryOf(State.CharacterOf(state)), .waterlily!) == 2)
+
+      let character = State.CharacterOf(state)
+      test.check("6 ruby-for-goods trades", List.Length(Rules.MarketTrades(character, .rubyForGoods!)) == 6)
+      test.check("goods-for-ruby: only 2 waterlily", List.Length(Rules.MarketTrades(character, .goodsForRuby!)) == 1)
+      test.check("good-for-good: waterlily for something", List.Length(Rules.MarketTrades(character, .goodForGood!)) == 2)
+      if {
+        Rules.MarketTrades(character, .goodsForRuby!)->List.First is .some trade
+          and Rules.ApplyTrade(state, trade) is .some state => {
+          let inventory = Character.InventoryOf(State.CharacterOf(state))
+          test.check("sold the waterlilies", Inventory.RubiesOf(inventory) == 2 and Inventory.GoodsOf(inventory, .waterlily!) == 0)
+        }
+        else => { test.check("trade", .false!) }
+      }
+    }
+    else => { test.check("build", .false!) }
+  }
+} in !
+
+def TestMarlonSageMerchant: [Test] ! = [test] do {
+  let state = NewGame
+  test.check("dialects revealable for 2 rubies", Rules.DialectRevealable(state) == *(0, 1))
+  if {
+    Rules.RevealDialect(state, 1, 0) is .some state => {
+      test.check("paid 2 rubies", Inventory.RubiesOf(Character.InventoryOf(State.CharacterOf(state))) == 0)
+      test.check("recipe 1 got the first dialect", List.Drop(State.RecipesOf(state), 1)->List.First == .some .dialect (.bird!, 3)!)
+      test.check("nothing more affordable", Rules.DialectRevealable(state) == .end!)
+
+      // Give the player pages and rubies to translate with.
+      let state = Rules.Gain(state, Inventory.Add(Inventory.Rubies(2), Inventory.RawPages(.bird!, 3)))
+      let character = State.CharacterOf(state)
+      test.check("bird pages translatable", Rules.Translatable(character) == *(.bird!))
+      test.check("the chimney sage teaches two skills", List.Length(Rules.Learnable(character, .withChimney!)) == 2)
+      test.check("no merchant without Negotiation", not Rules.CanUseMerchant(character))
+      if {
+        Rules.Translate(state, .bird!) is .some state and Rules.Learn(state, .negotiation!) is .some state => {
+          let character = State.CharacterOf(state)
+          let inventory = Character.InventoryOf(character)
+          test.check("translated one page", Inventory.TranslatedOf(inventory, .bird!) == 1 and Inventory.RawOf(inventory, .bird!) == 2)
+          test.check("both rubies spent", Inventory.RubiesOf(inventory) == 0)
+          test.check("learned Negotiation", Character.HasSkill(character, .negotiation!))
+          test.check("one skill left at that sage, but no ruby", Rules.Learnable(character, .withChimney!) == .end!)
+          test.check("merchant takes bird pages", Rules.MerchantTakes(character) == *(.bird!))
+          test.check("merchant gives the other three", Rules.MerchantGives(.bird!) == *(.dragonfly!, .fish!, .mouse!))
+          if {
+            Rules.MerchantTrade(state, .bird!, .fish!) is .some state => {
+              let inventory = Character.InventoryOf(State.CharacterOf(state))
+              test.check("raw page swapped first", Inventory.RawOf(inventory, .bird!) == 1 and Inventory.RawOf(inventory, .fish!) == 1)
+              test.check("translated page kept", Inventory.TranslatedOf(inventory, .bird!) == 1)
+            }
+            else => { test.check("merchant trade", .false!) }
+          }
+        }
+        else => { test.check("translate and learn", .false!) }
+      }
+    }
+    else => { test.check("reveal dialect", .false!) }
+  }
+} in !
+
+def TestVillage: [Test] ! = [test] do {
+  let state = NewGame
+  // The village at (-2, 0) is two hexes from home.
+  test.check("village is empty", Rules.VillageAt(state, (-2, 0)!) == .some Pages.EmptyVillage)
+  if {
+    Rules.RevealVillagePage(state, (-2, 0)!, 0) is .some(page) state => {
+      test.check("first wheel page", page == (.dragonfly!, .mushroom!)!)
+      test.check("can't buy without a mushroom", Rules.BuyVillagePage(state, (-2, 0)!) == .none!)
+      let state = Rules.Gain(state, Inventory.Goods(.mushroom!, 1))
+      if {
+        Rules.BuyVillagePage(state, (-2, 0)!) is .some state => {
+          test.check("got the page", Inventory.RawOf(Character.InventoryOf(State.CharacterOf(state)), .dragonfly!) == 1)
+          test.check("village needs a second page", Rules.VillageAt(state, (-2, 0)!) is .some v and Pages.NeedsReveal(v))
+        }
+        else => { test.check("buy", .false!) }
+      }
+    }
+    else => { test.check("reveal", .false!) }
+  }
+} in !
+
+def TestCaveAndPortal: [Test] ! = [test] do {
+  let state = NewGame
+  test.check("no caves without Spelunking", not Rules.CanEnterCave(state, (0, 11)!))
+  let state = State.WithCharacter(state, Character.WithSkill(State.CharacterOf(state), .spelunking!))
+  test.check("cave with Spelunking", Rules.CanEnterCave(state, (0, 11)!))
+  test.check("not a cave", not Rules.CanEnterCave(state, (1, 11)!))
+  test.check("three treasures to find", List.Length(Rules.Treasures(State.CharacterOf(state))) == 3)
+  let exits = Rules.CaveExits(state, (0, 11)!)
+  test.check("cave has exits", List.Length(exits) > 0)
+  if {
+    List.First(exits) is .some exit and Rules.LeaveCave(state, (0, 11)!, exit) is .some state => {
+      test.check("a cave takes 4 turns", State.TurnOf(state) == 4)
+      test.check("not the same cave twice in a row", not Rules.CanEnterCave(state, (0, 11)!))
+    }
+    else => { test.check("leave cave", .false!) }
+  }
+
+  test.check("no portals without the stone", Rules.PortalExits(state, (0, 0)!) == .end!)
+  let state = Rules.FindArtifact(state, .portalStone!)
+  test.check("portals lead somewhere", List.Length(Rules.PortalExits(state, (0, 0)!)) > 0)
+} in !
+
+def TestVictory: [Test] ! = [test] do {
+  let state = NewGame
+  let fish: Types.Dialect = .fish!
+  let done: List<Recipes.Recipe> = *(
+    .finished (fish, 4, (1, 1, 0)!)!,
+    .finished (fish, 3, (1, 1, 0)!)!,
+    .finished (fish, 2, (1, 1, 0)!)!,
+  )
+  let state = State.WithRecipes(state, done)
+  test.check("finished and home", Rules.Victory(state))
+  test.check("home is a destination once finished", Rules.MoveTo(state, (-4, 1)!) is .some s and List.Contains(Rules.Destinations(s), (-5, 0)!))
+  test.check("not won away from home", Rules.MoveTo(state, (-4, 1)!) is .some s and not Rules.Victory(s))
+} in !
+
+def TestRng: [Test] ! = [test] do {
+  let rng = Rng.FromSeed("dragon")
+  test.check("deterministic", Rng.FromSeed("dragon") == rng)
+  test.check("seed matters", Rng.FromSeed("dragons") != rng)
+  let (a) rng = Rng.Below(rng, 6)
+  let (b) rng = Rng.Below(rng, 6)
+  let (c) _ = Rng.Below(rng, 6)
+  test.check("in range", a < 6 and b < 6 and c < 6)
+  test.check("varies", a != b or b != c)
+} in !

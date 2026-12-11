@@ -1,0 +1,54 @@
+module CharacterTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  dragon/Character
+  dragon/Inventory
+  dragon/Types
+  dragon/World
+}
+
+def TestStats: [Test] ! = [test] do {
+  let c = Character.Initial
+  test.check("base capacity", Character.Capacity(c) == 2)
+  test.check("base speed", Character.Speed(c) == 2)
+  let c = Character.WithSkill(c, .heftyPockets!)
+  let c = Character.WithArtifact(c, .leatherBackpack!)
+  let c = Character.WithSkill(c, .swiftBoots!)
+  test.check("capacity with pockets and backpack", Character.Capacity(c) == 4)
+  test.check("speed with boots", Character.Speed(c) == 3)
+  let c = Character.WithSkill(c, .swiftBoots!)
+  test.check("skills aren't duplicated", List.Length(Character.SkillsOf(c)) == 2)
+} in !
+
+def TestTraverse: [Test] ! = [test] do {
+  let c = Character.Initial
+  let forest: World.Cell = (.forest!, .none!, .no!)!
+  let mountain: World.Cell = (.mountain!, .none!, .no!)!
+  let lake: World.Cell = (.lake!, .none!, .no!)!
+  let plains: World.Cell = (.plains!, .none!, .no!)!
+  let visited: World.Cell = (.forest!, .some .visited 3, .no!)!
+  let market: World.Cell = (.plains!, .some .market!, .no!)!
+  test.check("plains", Character.CanTraverse(c, plains))
+  test.check("no forest without the skill", not Character.CanTraverse(c, forest))
+  test.check("no mountain without the skill", not Character.CanTraverse(c, mountain))
+  test.check("never a lake", not Character.CanTraverse(Character.WithSkill(c, .mountaineering!), lake))
+  test.check("visited hexes, whatever the terrain", Character.CanTraverse(c, visited))
+  test.check("not through objects", not Character.CanTraverse(c, market))
+  test.check("forest with Woodland Explorer", Character.CanTraverse(Character.WithSkill(c, .woodlandExplorer!), forest))
+  test.check("mountain with Mountaineering", Character.CanTraverse(Character.WithSkill(c, .mountaineering!), mountain))
+} in !
+
+def TestTrade: [Test] ! = [test] do {
+  let c = Character.Initial
+  let honey: Types.Resource = .honey!
+  let c = Character.Gain(c, Inventory.Goods(honey, 10))
+  test.check("gains are capped", Inventory.GoodsOf(Character.InventoryOf(c), honey) == 2)
+  let traded = Character.Trade(c, Inventory.Rubies(1), Inventory.Goods(.mushroom!, 2))
+  test.check("ruby for two mushrooms", traded is .some t and Inventory.GoodsOf(Character.InventoryOf(t), .mushroom!) == 2)
+  test.check("can't pay three rubies", Character.Trade(c, Inventory.Rubies(3), Inventory.Empty) == .none!)
+} in !

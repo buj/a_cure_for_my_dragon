@@ -1,0 +1,164 @@
+// The hex board: what stands on each hex, and how far the player can travel.
+module World
+
+import {
+  @core/Bool
+  @core/Char
+  @core/Int
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/String
+  dragon/Pages
+  dragon/Types
+  dragon/Util
+}
+
+export {
+  type Terrain = either { .void!, .plains!, .forest!, .mountain!, .lake! }
+
+  // Something standing on a hex. Hexes with an object can't be ended on, and only
+  // `.visited` ones can be walked through.
+  type Object = either {
+    .village Pages.Village,
+    .production Types.Resource,
+    .visited Nat,
+    .sage Types.SageId,
+    .cave!,
+    .market!,
+    .marlon!,
+    .merchant!,
+    .portal!,
+  }
+
+  // The printed board marks several possible starting hexes; the player picks one.
+  type Start = either { .no!, .candidate!, .chosen! }
+
+  type Cell = (Terrain, Option<Object>, Start)!
+
+  type World = List<(Types.Pos, Cell)!>
+
+  // The board of the print-and-play game.
+  dec Default : World
+
+  // Builds a board from rows of characters. Each row is `(left, right)!`: `right` starts at
+  // column 0 and `left` ends at column -1. See `CellOf` for the characters.
+  dec Parse : [List<(String, String)!>] World
+
+  dec Get : [World, Types.Pos] Option<Cell>
+  dec Set : [World, Types.Pos, Cell] World
+
+  // All positions whose cell satisfies `where`, in board order.
+  dec Positions : [World, box [Cell] Bool] List<Types.Pos>
+
+  // The existing cells next to a position.
+  dec Neighbours : [World, Types.Pos] List<(Types.Pos, Cell)!>
+
+  // Positions reachable from `start` in at most `steps` moves through `passable` cells
+  // (`start` itself included, whatever it holds).
+  dec Reachable : [World, Types.Pos, Nat, box [Cell] Bool] List<Types.Pos>
+
+  // Reachable positions where a move can end: those with nothing standing on them.
+  dec Destinations : [World, Types.Pos, Nat, box [Cell] Bool] List<Types.Pos>
+
+  dec IsFree : [Cell] Bool
+  dec TerrainOf : [Cell] Terrain
+}
+
+def DefaultRows: List<(String, String)!> = *(
+  ("M  0  V ", "p")!,
+  ("        ", "  ")!,
+  ("     l  ", "   ")!,
+  ("f  V    ", "1  f")!,
+  ("vf      ", "   fv")!,
+  ("ff     c", "^   ff")!,
+  ("     m  ", " ^     ")!,
+  ("        ", "        ")!,
+  ("p  2    ", "t   l   M")!,
+  ("       ", "      V  ")!,
+  ("V  l  ", "   m     ")!,
+  ("     ", "c       0")!,
+  ("    ", " ^^      ")!,
+  ("0  ", "     3 l ")!,
+  ("  ", "V        ")!,
+  (" ", "   ff    ")!,
+  ("", "M  fvf  p")!,
+)
+
+def Default = Parse(DefaultRows)
+
+// V/v village on plains/forest, m market, p portal, M merchant, c cave (in a mountain),
+// 1/2/3 sages, t Marlon, f forest, ^ mountain, l lake, space plains, 0 starting hex,
+// anything else void.
+dec CellOf : [Char] Cell
+def CellOf = [c] if {
+  c == "V" => (.plains!, .some .village Pages.EmptyVillage, .no!)!,
+  c == "v" => (.forest!, .some .village Pages.EmptyVillage, .no!)!,
+  c == "m" => (.plains!, .some .market!, .no!)!,
+  c == "p" => (.plains!, .some .portal!, .no!)!,
+  c == "M" => (.plains!, .some .merchant!, .no!)!,
+  c == "c" => (.mountain!, .some .cave!, .no!)!,
+  c == "1" => (.plains!, .some .sage .withChimney!, .no!)!,
+  c == "2" => (.plains!, .some .sage .sharpRoof!, .no!)!,
+  c == "3" => (.plains!, .some .sage .smoothRoof!, .no!)!,
+  c == "t" => (.plains!, .some .marlon!, .no!)!,
+  c == "f" => (.forest!, .none!, .no!)!,
+  c == "^" => (.mountain!, .none!, .no!)!,
+  c == "l" => (.lake!, .none!, .no!)!,
+  c == " " => (.plains!, .none!, .no!)!,
+  c == "0" => (.plains!, .none!, .candidate!)!,
+  else => (.void!, .none!, .no!)!,
+}
+
+def Parse = [rows] List.FlatMap(List.Enumerate(rows), box [(y) (left, right)!]
+  let width = String.Length(left) in
+  Util.Append(
+    List.Map(List.Enumerate(String.Chars(left)), box [(i) c] ((i - width, y)!, CellOf(c))!),
+    List.Map(List.Enumerate(String.Chars(right)), box [(i) c] ((i, y)!, CellOf(c))!),
+  ))
+
+def Get = [world, pos] List.Find(world, box [(p, _)!] p == pos).case {
+  .some(_, cell)! => .some cell,
+  .none! => .none!,
+}
+
+def Set = [world, pos, cell] List.Map(world, box [(p, c)!] if {
+  p == pos => (p, cell)!,
+  else => (p, c)!,
+})
+
+def Positions = [world, where] List.FilterMap(world, box [(p, cell)!] if {
+  where(cell) => .some p,
+  else => .none!,
+})
+
+def Neighbours = [world, pos] List.FilterMap(Types.Adjacent(pos), box [p] Get(world, p).case {
+  .some cell => .some (p, cell)!,
+  .none! => .none!,
+})
+
+// Breadth-first, one ring per step, so the loop is bounded by `steps`.
+def Reachable = [world, start, steps, passable] do {
+  let visited: List<Types.Pos> = *(start)
+  let frontier: List<Types.Pos> = *(start)
+} in Nat.Repeat(steps).begin.case {
+  .end! => visited,
+  .step remaining => do {
+    let fresh = List.Dedup(List.FlatMap(frontier, box [p] List.FilterMap(Neighbours(world, p), box [(q, cell)!] if {
+      passable(cell) and not List.Contains(visited, q) => .some q,
+      else => .none!,
+    })))
+    let visited = Util.Append(visited, fresh)
+    let frontier = fresh
+  } in remaining.loop,
+}
+
+def Destinations = [world, start, steps, passable]
+  List.Filter(Reachable(world, start, steps, passable), box [p] Get(world, p).case {
+    .some cell => IsFree(cell),
+    .none! => .false!,
+  })
+
+def IsFree = [(_, object, _)!] object == .none!
+
+def TerrainOf = [(terrain, _, _)!] terrain
