@@ -92,6 +92,16 @@ What Par offers (`faiface/par-lang` HEAD, Dec 2026):
   Each object can be used only once (runtime check, since TS can't enforce linearity). Write it by hand first, then
   **generate it** from Par's type definitions with a small Rust tool built on `par-core` (`frontend::TypeDefs`).
   The JSON route would need the same set of TS types (as zod schemas), plus encoders and decoders in Par, so it isn't less work.
+- **How plain data crosses the wasm boundary** (the spike's `host/src/json.rs`): Rust's `Data` enum can't be
+  handed to JS as is, so the host converts it to a JS value, mechanically and the same way for every type:
+  unit → `null`, pair → `[a, b]`, either → `{tag, value}`, number, string. This is *not* the dropped "JSON
+  route". That route flattened the whole protocol into hand-written JSON messages encoded in Par. Here:
+  - Protocol steps (either/choice/pair/function) go through `ParHandle` ops (`case`, `signal`, `receive`, `send`).
+  - Only plain-data payloads (`View`, `Pos`, a die roll) use this encoding.
+  - The TS mirror is the only consumer: it turns the raw shape into typed values
+    (e.g. `{tag:"item",value:[x,rest]}` chains → `Pos[]`, `[a,[b,null]]` → a tuple).
+  - Follow-up: rename `json.rs` → `data_value.rs` and build JS values directly with `js_sys`
+    (no stringify/parse round trip), so nothing suggests a JSON protocol.
 - No JSON encoding and no hand-written adapter in Par. The only runtime-checked boundary is the TS mirror
   agreeing with the Par types, and codegen closes that gap. `par-core`'s typed readback isn't needed.
   It's an optional debug-build guard.

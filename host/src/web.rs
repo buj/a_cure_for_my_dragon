@@ -4,7 +4,7 @@
 //! consume it (`data`, `provideData`, `close`, `end`) leave it unusable, and using it while an
 //! async operation is still pending is an error. Either mistake throws, rather than corrupting the net.
 
-use crate::json::{from_json, to_json};
+use crate::data_value::{from_js, to_js};
 use crate::program::Program;
 use futures::task::Spawn;
 use par_runtime::readback::Handle;
@@ -88,10 +88,6 @@ impl WithOp for JsError {
     }
 }
 
-fn json_value(value: serde_json::Value) -> JsValue {
-    js_sys::JSON::parse(&value.to_string()).unwrap_or(JsValue::NULL)
-}
-
 impl ParHandle {
     fn new(handle: Handle) -> Self {
         ParHandle { slot: Rc::new(RefCell::new(State::Ready(handle))) }
@@ -160,32 +156,32 @@ impl ParHandle {
         self.with_mut("send", |h| ParHandle::new(h.send()))
     }
 
-    /// Pair `(a) b` with plain-data `a`: reads `a` as JSON; this handle continues as `b`.
+    /// Pair `(a) b` with plain-data `a`: reads `a` as a JS value; this handle continues as `b`.
     #[wasm_bindgen(js_name = receiveData)]
     pub fn receive_data(&self) -> Result<js_sys::Promise, JsError> {
         self.keep_async("receiveData", |mut h| async move {
             let data = h.receive_data().await;
-            (h, json_value(to_json(&data)))
+            (h, to_js(&data))
         })
     }
 
-    /// Function `[a] b` with plain-data `a`: sends `a` from JSON; this handle continues as `b`.
+    /// Function `[a] b` with plain-data `a`: sends `a` from a JS value; this handle continues as `b`.
     #[wasm_bindgen(js_name = sendData)]
     pub fn send_data(&self, value: JsValue) -> Result<(), JsError> {
-        let data = from_js(value)?;
+        let data = from_js(&value).map_err(|e| JsError::new(&e))?;
         self.with_mut("sendData", |h| h.send_data(&data))
     }
 
-    /// Reads the whole (plain-data) value as JSON. Consumes the handle.
+    /// Reads the whole (plain-data) value as a JS value. Consumes the handle.
     pub fn data(&self) -> Result<js_sys::Promise, JsError> {
         let handle = self.take("data", State::Consumed)?;
-        Ok(future_to_promise(async move { Ok(json_value(to_json(&handle.data().await))) }))
+        Ok(future_to_promise(async move { Ok(to_js(&handle.data().await)) }))
     }
 
-    /// Provides a plain-data value from JSON. Consumes the handle.
+    /// Provides a plain-data value from a JS value. Consumes the handle.
     #[wasm_bindgen(js_name = provideData)]
     pub fn provide_data(&self, value: JsValue) -> Result<(), JsError> {
-        let data = from_js(value)?;
+        let data = from_js(&value).map_err(|e| JsError::new(&e))?;
         self.take("provideData", State::Consumed)?.provide_data(&data);
         Ok(())
     }
@@ -203,11 +199,3 @@ impl ParHandle {
     }
 }
 
-fn from_js(value: JsValue) -> Result<par_runtime::data::Data, JsError> {
-    let text = js_sys::JSON::stringify(&value)
-        .map_err(|_| JsError::new("value is not JSON-serialisable"))?
-        .as_string()
-        .unwrap_or_default();
-    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| JsError::new(&e.to_string()))?;
-    from_json(&json).map_err(|e| JsError::new(&e))
-}

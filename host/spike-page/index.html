@@ -29,6 +29,9 @@
       result.rolls.push(await game.receiveData());
     }
     try { game.signal("act"); } catch (e) { result.misuse = String(e.message ?? e); }
+    const swap = program.start(program.definitions().find((n) => n.endsWith("Spike.Swap")));
+    swap.send().provideData([7, [9007199254740993n, null]]);   // (7, 2^53+1)! — a bigint survives
+    result.swapped = String(await swap.data());
     result.timeMs = performance.now() - t0;
     log(JSON.stringify(result));
   } catch (e) {

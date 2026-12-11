@@ -470,7 +470,6 @@ dependencies = [
  "num-traits",
  "par-builtin",
  "par-runtime",
- "serde_json",
  "tokio",
  "wasm-bindgen",
  "wasm-bindgen-futures",

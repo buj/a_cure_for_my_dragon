@@ -63,3 +63,7 @@ def Play = [seed, goal]
 
 dec Main : Game
 def Main = Play(42, 3)
+
+// Exercises the JS → Par direction of plain data (sendData / provideData).
+dec Swap : [Pos] Pos
+def Swap = [p] let (x, y)! = p in (y, x)!
