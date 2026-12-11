@@ -1,0 +1,92 @@
+// The complete state of a game in progress: plain data, so it can be saved, restored and compared.
+export module State
+
+import {
+  @core/Nat
+  @core/Option
+  @core/List
+  dragon/Character
+  dragon/Pages
+  dragon/Recipes
+  dragon/Rng
+  dragon/Types
+  dragon/World
+}
+
+export {
+  type State = (
+    Character,                 // the player
+    World,                     // the board
+    Types.Pos,                 // where the player stands
+    Nat,                       // turn number
+    Pages.Wheel,               // lost pages still to be found
+    Option<Types.Pos>,         // the cave visited last (it can't be entered twice in a row)
+    List<Recipes.Recipe>,      // the three recipes
+    Recipes.Generator,         // what recipe details are still to be drawn
+    Rng,                       // randomness
+  )!
+
+  dec New : [World, Types.Pos, Rng] State
+
+  // The state's fields by name: ask for a field as often as you like, or set one and get the
+  // updated fields back; `.state` gives the plain data again. For example
+  // `State.Fields(state).turn`, or `State.Fields(state).setTurn(turn).setPos(target).state`.
+  type Fields = iterative box choice {
+    .state => State,
+    .character => Character,
+    .world => World,
+    .pos => Types.Pos,
+    .turn => Nat,
+    .wheel => Pages.Wheel,
+    .lastCave => Option<Types.Pos>,
+    .recipes => List<Recipes.Recipe>,
+    .generator => Recipes.Generator,
+    .rng => Rng,
+    .setCharacter(Character) => self,
+    .setWorld(World) => self,
+    .setPos(Types.Pos) => self,
+    .setTurn(Nat) => self,
+    .setWheel(Pages.Wheel) => self,
+    .setLastCave(Option<Types.Pos>) => self,
+    .setRecipes(List<Recipes.Recipe>) => self,
+    .setGenerator(Recipes.Generator) => self,
+    .setRng(Rng) => self,
+  }
+
+  dec Fields : [State] Fields
+
+  // A random number in `0..n-1`, advancing the state's generator.
+  dec Random : [State, Nat] (Nat) State
+}
+
+def New = [world, pos, rng] (
+  Character.Initial, world, pos, 0, Pages.InitialWheel, .none!,
+  Recipes.Initial, Recipes.InitialGenerator, rng,
+)!
+
+def Fields = [(character, world, pos, turn, wheel, lastCave, recipes, generator, rng)!] begin box case {
+  .state => (character, world, pos, turn, wheel, lastCave, recipes, generator, rng)!,
+  .character => character,
+  .world => world,
+  .pos => pos,
+  .turn => turn,
+  .wheel => wheel,
+  .lastCave => lastCave,
+  .recipes => recipes,
+  .generator => generator,
+  .rng => rng,
+  .setCharacter(character) => loop,
+  .setWorld(world) => loop,
+  .setPos(pos) => loop,
+  .setTurn(turn) => loop,
+  .setWheel(wheel) => loop,
+  .setLastCave(lastCave) => loop,
+  .setRecipes(recipes) => loop,
+  .setGenerator(generator) => loop,
+  .setRng(rng) => loop,
+}
+
+def Random = [state, n]
+  let fields = Fields(state) in
+  let (value) rng = Rng.Below(fields.rng, n) in
+  (value) fields.setRng(rng).state

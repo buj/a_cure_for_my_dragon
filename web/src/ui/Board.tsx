@@ -1,0 +1,190 @@
+// The hex board, carried over from the old UI (src/ui/Board.tsx): the same geometry and drawing,
+// now answering the game's current prompt.
+import React from "react";
+import type { Action } from "../engine/data";
+import { Artifact, Position, WorldObjectType, type World } from "../engine/model";
+import type { Ask } from "./prompts";
+import { alchemyStr, dialectStr } from "./text";
+
+class Vector2d {
+  public constructor(public x: number, public y: number) {}
+  public add = (o: Vector2d) => new Vector2d(this.x + o.x, this.y + o.y);
+  public sub = (o: Vector2d) => new Vector2d(this.x - o.x, this.y - o.y);
+  public mul = (k: number) => new Vector2d(this.x * k, this.y * k);
+}
+
+const origin = new Vector2d(645, 77);
+const dy = new Vector2d(-21.375, 37.3125);
+const dx = new Vector2d(42.9375, 0);
+const hexRadius = 21.5;
+
+const artifactsPx: Record<Artifact, Vector2d> = {
+  [Artifact.GoldenDie]: new Vector2d(975, 686),
+  [Artifact.LeatherBackpack]: new Vector2d(856, 686),
+  [Artifact.PortalStone]: new Vector2d(915, 686),
+};
+
+function centerOf(pos: Position): Vector2d {
+  return origin.add(dx.mul(pos.x).add(dy.mul(pos.y)));
+}
+
+function posAt(pixel: Vector2d): Position {
+  const rel = pixel.sub(origin);
+  const y = rel.y / dy.y;
+  const x = rel.sub(dy.mul(y)).x / dx.x;
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+function svgCoords(svg: SVGSVGElement, event: React.PointerEvent): Vector2d {
+  const p = svg.createSVGPoint();
+  p.x = event.clientX;
+  p.y = event.clientY;
+  const t = p.matrixTransform(svg.getScreenCTM()!.inverse());
+  return new Vector2d(t.x, t.y);
+}
+
+function Mark(props: { at: Vector2d; size?: number; opacity?: number; children: React.ReactNode }) {
+  return (
+    <text
+      x={props.at.x}
+      y={props.at.y}
+      opacity={props.opacity}
+      fontSize={props.size ?? hexRadius}
+      textAnchor="middle"
+      dominantBaseline="middle"
+    >
+      {props.children}
+    </text>
+  );
+}
+
+function worldElements(world: World, turn: number) {
+  return world.listHexes().flatMap(({ pos, value: cell }) => {
+    const c = centerOf(pos);
+    const key = `${pos.x},${pos.y}`;
+    if (cell.isStartingPosition && cell.object === undefined) return [<Mark key={key} at={c}>🐉</Mark>];
+    if (cell.object === undefined) return [];
+    switch (cell.object.type) {
+      case WorldObjectType.PreviouslyVisited: {
+        const n = cell.object.data.turnNumber;
+        return [
+          <Mark key={key} at={c} opacity={n === turn ? 1 : 0.5}>
+            {n}
+          </Mark>,
+        ];
+      }
+      case WorldObjectType.ProductionBuilding:
+        return [
+          <Mark key={key} at={c}>
+            {alchemyStr(cell.object.data.produces)}
+          </Mark>,
+        ];
+      case WorldObjectType.Village:
+        return cell.object.data.pages.map((page, i) => {
+          const x = c.x + (i === 0 ? -hexRadius * 0.5 : hexRadius * 0.65);
+          return (
+            <text
+              key={`${key}/${i}`}
+              x={x}
+              y={c.y - hexRadius / 3}
+              fontSize={hexRadius * 0.55}
+              className={["villagePage"].concat(page.purchased ? ["purchased"] : []).join(" ")}
+              textAnchor="middle"
+              dominantBaseline="middle"
+            >
+              <tspan x={x}>{alchemyStr(page.page.cost)}</tspan>
+              <tspan x={x} dy={hexRadius * 0.666}>
+                {dialectStr(page.page.dialect)}
+              </tspan>
+            </text>
+          );
+        });
+      default:
+        return [];
+    }
+  });
+}
+
+// The positions a prompt is about, and what a press there answers.
+function targets(ask: Ask | null): Position[] {
+  if (ask === null) return [];
+  if (ask.kind === "positions") return ask.positions;
+  if (ask.kind === "action") {
+    const out: Position[] = [];
+    for (const a of ask.actions) if (!out.some((p) => Position.equal(p, a.pos))) out.push(a.pos);
+    return out;
+  }
+  return [];
+}
+
+// A click means "move there", a long press (or middle click) "interact with it". If a hex offers only
+// one of the two, either kind of press does it.
+function actionAt(actions: Action[], pos: Position, interact: boolean): Action | undefined {
+  const here = actions.filter((a) => Position.equal(a.pos, pos));
+  const moves = here.filter((a) => a.kind === "move");
+  const others = here.filter((a) => a.kind !== "move");
+  return interact ? others[0] ?? moves[0] : moves[0] ?? others[0];
+}
+
+export default function Board(props: {
+  world: World | null;
+  turn: number;
+  pos: Position | null;
+  artifacts: Artifact[];
+  lastVisitedCave?: Position;
+  ask: Ask | null;
+}) {
+  const { world, turn, pos, artifacts, lastVisitedCave, ask } = props;
+  const svgRef = React.useRef<SVGSVGElement>(null);
+  const pressStart = React.useRef(0);
+  const [hover, setHover] = React.useState<Position | null>(null);
+  const choices = targets(ask);
+
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (ask === null || svgRef.current === null) return;
+    const at = posAt(svgCoords(svgRef.current, e));
+    if (ask.kind === "positions") {
+      const p = ask.positions.find((q) => Position.equal(q, at));
+      if (p !== undefined) ask.answer(p);
+    } else if (ask.kind === "action") {
+      const interact = e.button === 1 || Date.now() - pressStart.current >= 200;
+      const a = actionAt(ask.actions, at, interact);
+      if (a !== undefined) ask.answer({ kind: "action", action: a });
+    }
+  };
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (svgRef.current === null) return;
+    const at = posAt(svgCoords(svgRef.current, e));
+    setHover(choices.some((p) => Position.equal(p, at)) ? at : null);
+  };
+
+  return (
+    <svg
+      ref={svgRef}
+      width="100%"
+      viewBox="0 0 1052 744"
+      data-testid="board"
+      onPointerDown={() => (pressStart.current = Date.now())}
+      onPointerUp={onPointerUp}
+      onPointerMove={onPointerMove}
+      onPointerLeave={() => setHover(null)}
+    >
+      <image href="board.svg" width="100%" height="100%" />
+      {world && worldElements(world, turn)}
+      {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9}>🧙</Mark>}
+      {lastVisitedCave && <Mark at={centerOf(lastVisitedCave)}>❌</Mark>}
+      {artifacts.map((a) => (
+        <Mark key={a} at={artifactsPx[a]}>
+          ☑
+        </Mark>
+      ))}
+      {choices.map((p) => {
+        const c = centerOf(p);
+        return <circle key={`${p.x},${p.y}`} r={hexRadius * 0.666} fill="#008800" opacity="0.3333" cx={c.x} cy={c.y} />;
+      })}
+      {hover && (
+        <circle r={hexRadius} fill="none" strokeWidth="3" stroke="#008800" cx={centerOf(hover).x} cy={centerOf(hover).y} />
+      )}
+    </svg>
+  );
+}

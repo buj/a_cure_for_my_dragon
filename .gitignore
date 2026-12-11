@@ -3,3 +3,6 @@ build
 *.pdf
 *.txt
 *.svg
+/host/target
+/host/pkg
+/par/compiled.pvm

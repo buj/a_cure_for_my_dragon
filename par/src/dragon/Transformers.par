@@ -1,0 +1,210 @@
+// Session transformers: each wraps a game and serves a richer one, forwarding everything it doesn't
+// change through the relays (Relay.par).
+//
+// - AutoCollect wraps the game: whenever the player stands next to a production building and has room
+//   for its good, it collects by itself. Adds `.autoCollect(on)` to turn it on or off.
+// - Undoable wraps AutoCollect: before each of the player's actions it remembers the state, and
+//   `.undo` goes back one action (also after the game has ended). An automatic collect is never an
+//   undo step of its own, since it happens inside the game Undoable wraps.
+export module Transformers
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @rules/dragon/Character
+  @rules/dragon/Inventory
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+  dragon/Game
+  dragon/Player
+  dragon/Relay
+}
+
+export {
+  // The game, with automatic collecting.
+  type AutoGame = iterative@turn (Game.View) either {
+    .won!,
+    .deadEnd!,
+    .turn choice {
+      .act => Game.Pick<Game.Action, Game.Outcome<self@turn>>,
+      .save => (State) self@turn,
+      .autoCollect(Bool) => self@turn,
+      .quit* => !,
+    },
+  }
+
+  // The game, with automatic collecting and undo.
+  type UndoGame = iterative@turn (Game.View) either {
+    .won Ending<self@turn>,
+    .deadEnd Ending<self@turn>,
+    .turn choice {
+      .act => Game.Pick<Game.Action, Game.Outcome<self@turn>>,
+      // Back to before the last action.
+      .undo => self@turn,
+      .save => (State) self@turn,
+      .autoCollect(Bool) => self@turn,
+      .quit* => !,
+    },
+  }
+
+  type Ending<k> = choice {
+    .undo => k,
+    .quit* => !,
+  }
+
+  dec AutoCollect : [Bool, Game] AutoGame
+
+  // Starts from a state, with automatic collecting on or off.
+  dec Undoable : [State, Bool] UndoGame
+}
+
+// ---- AutoCollect ----
+
+// What AutoCollect would collect now: a neighbouring production building whose good has room.
+dec AutoTarget : [Game.View] Option<(Types.Pos, Types.Resource)!>
+def AutoTarget = [view] do {
+  let inventory = Character.InventoryOf(view.character)
+  let capacity = view.capacity
+  let world = view.world
+} in List.First(List.FilterMap(Types.Adjacent(view.pos), box [p] if {
+  World.Get(world, p) is .some(_, object, _)! and object is .some o and o is .production resource
+    and Inventory.GoodsOf(inventory, resource) < capacity => .some (p, resource)!,
+  else => .none!,
+}))
+
+// Takes the collect actions AutoCollect would take (at most six: one per neighbouring hex).
+dec Settle : [Bool, Game] Game
+def Settle = [on, game] Nat.Repeat(6).begin.case {
+  .end! => game,
+  .step more => let (view) rest = game in if {
+    on and AutoTarget(view) is .some(pos, resource)! => rest.case {
+      .turn turn =>
+        let (_) outcome = Player.Choose(turn.act, box [a] a == .collect(pos, resource)!) in
+        let game = Player.Finish(outcome) in
+        more.loop,
+      .won! => (view) .won!,
+      .deadEnd! => (view) .deadEnd!,
+    },
+    else => (view) rest,
+  },
+}
+
+def AutoCollect = [on, game] chan outer {
+  outer.begin@turn
+  let (view) rest = Settle(on, game)
+  outer(view)
+  rest.case {
+    .won! => { outer.won! }
+    .deadEnd! => { outer.deadEnd! }
+    .turn turn => {
+      outer.turn
+      outer.case {
+        .quit* => {
+          let ! = turn.quit
+          outer!
+        }
+        .save => {
+          let (state) game = turn.save
+          outer(state)
+          outer.loop@turn
+        }
+        .autoCollect(value) => {
+          let on = value
+          let game = (view) .turn turn
+          outer.loop@turn
+        }
+        .act => {
+          let (_, outcome) outer = Relay.Pick(turn.act, outer)
+          let (game) outer = Relay.Outcome(outcome, outer)
+          outer.loop@turn
+        }
+      }
+    }
+  }
+}
+
+// ---- Undoable ----
+
+// If the game is at a turn, its current state (taken with `.save`); the game, unread either way.
+dec Peek : [AutoGame] (Option<State>) AutoGame
+def Peek = [game] let (view) rest = game in rest.case {
+  .turn turn => let (state) game = turn.save in (.some state) game,
+  .won! => (.none!) (view) .won!,
+  .deadEnd! => (.none!) (view) .deadEnd!,
+}
+
+// The game one action back: from the latest remembered state (or the start), and the rest of them.
+dec Back : [List<State>, State, Bool] (AutoGame) List<State>
+def Back = [history, start, on] history.case {
+  .item(previous) older => (AutoCollect(on, Game.Resume(previous))) older,
+  .end! => (AutoCollect(on, Game.Resume(start))) .end!,
+}
+
+def Undoable = [start, on] chan outer {
+  // The states before the player's actions, the latest first.
+  let history: List<State> = .end!
+  let game = AutoCollect(on, Game.Resume(start))
+  outer.begin@turn
+  let (current) game = Peek(game)
+  let (view) rest = game
+  outer(view)
+  rest.case {
+    .won! => {
+      outer.won
+      outer.case {
+        .quit* => { outer! }
+        .undo => {
+          let (game) history = Back(history, start, on)
+          outer.loop@turn
+        }
+      }
+    }
+    .deadEnd! => {
+      outer.deadEnd
+      outer.case {
+        .quit* => { outer! }
+        .undo => {
+          let (game) history = Back(history, start, on)
+          outer.loop@turn
+        }
+      }
+    }
+    .turn turn => {
+      outer.turn
+      outer.case {
+        .quit* => {
+          let ! = turn.quit
+          outer!
+        }
+        .save => {
+          outer(Util.OrElse(current, start))
+          let game = (view) .turn turn
+          outer.loop@turn
+        }
+        .autoCollect(value) => {
+          let on = value
+          let game = turn.autoCollect(value)
+          outer.loop@turn
+        }
+        .undo => {
+          let ! = turn.quit
+          let (game) history = Back(history, start, on)
+          outer.loop@turn
+        }
+        .act => {
+          let history = current.case {
+            .some state => .item(state) history,
+            .none! => history,
+          }
+          let (_, outcome) outer = Relay.Pick(turn.act, outer)
+          let (game) outer = Relay.Outcome(outcome, outer)
+          outer.loop@turn
+        }
+      }
+    }
+  }
+}

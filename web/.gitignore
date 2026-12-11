@@ -1,0 +1,5 @@
+node_modules
+dist
+public/dragon.pvm
+src/engine/host
+e2e-smoke.png

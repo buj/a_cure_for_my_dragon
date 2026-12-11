@@ -1,0 +1,103 @@
+// Runs the driver for one game and turns its requests into React state. Also keeps the game saved
+// in localStorage (the state the game hands over, and the log), and cuts the log back on undo.
+import React from "react";
+import type { GameView, World } from "../engine/model";
+import type { ParProgram } from "../engine/par";
+import type { SavedState } from "../engine/protocol";
+import { play, resume } from "./driver";
+import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
+
+export type Save = { version: 1; state: SavedState; log: string[] };
+
+const SAVE_KEY = "a-cure-for-my-dragon/save";
+
+export function readSave(): Save | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw === null) return null;
+    const save = JSON.parse(raw) as Save;
+    return save.version === 1 ? save : null;
+  } catch {
+    return null;
+  }
+}
+
+// What starts a game: a new value starts a new game.
+export type Start = { kind: "new"; seed: string; n: number } | { kind: "load"; save: Save; n: number };
+
+export type GameUi = {
+  world: World | null;
+  view: GameView | null;
+  ask: Ask | null;
+  log: string[];
+  ended: "won" | "deadEnd" | null;
+  error: string | null;
+};
+
+const empty: GameUi = { world: null, view: null, ask: null, log: [], ended: null, error: null };
+
+export function useGame(program: ParProgram | null, start: Start | null, autoCollect: React.RefObject<boolean>) {
+  const [ui, setUi] = React.useState<GameUi>(empty);
+
+  React.useEffect(() => {
+    if (program === null || start === null) return;
+    // Updates from a game that was replaced (or from React's double effects in dev) are ignored.
+    let live = true;
+    const update = (f: (u: GameUi) => GameUi) => {
+      if (live) setUi(f);
+    };
+    // The log, kept here too so that saves and undo can use it at once.
+    let log: string[] = start.kind === "load" ? start.save.log : [];
+    const marks: number[] = [];
+    setUi({ ...empty, log });
+    const bridge: Bridge = {
+      board: (world) => update((u) => ({ ...u, world })),
+      show: (view) => update((u) => ({ ...u, view, world: view.world })),
+      log: (line) => {
+        log = [...log, line];
+        update((u) => ({ ...u, log }));
+      },
+      over: (ended) => update((u) => ({ ...u, ended })),
+      checkpoint: () => marks.push(log.length),
+      rewind: () => {
+        const mark = marks.pop();
+        if (mark !== undefined) log = log.slice(0, mark);
+        update((u) => ({ ...u, log }));
+      },
+      saved: (state) => {
+        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state, log } satisfies Save));
+      },
+      autoCollect: () => autoCollect.current ?? true,
+      ask: <S extends AskSpec>(spec: S) =>
+        new Promise<Answer<S>>((resolve) => {
+          const answer = (value: unknown) => {
+            update((u) => ({ ...u, ask: null }));
+            resolve(value as Answer<S>);
+          };
+          update((u) => ({ ...u, ask: { ...spec, answer } as Ask }));
+        }),
+    };
+    const run = start.kind === "load" ? resume(program, start.save.state, bridge) : play(program, start.seed, bridge);
+    run.catch((e: unknown) => {
+      console.error(e);
+      update((u) => ({ ...u, error: String(e) }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [program, start, autoCollect]);
+
+  const ask = ui.ask;
+  // Undo works at a turn, or after the game ended.
+  const canUndo = ask !== null && (ask.kind === "action" || ask.kind === "ending");
+  const undo = () => {
+    if (ask?.kind === "action") ask.answer({ kind: "undo" });
+    else if (ask?.kind === "ending") ask.answer("undo");
+  };
+  // Takes effect at once at a turn; otherwise at the next turn.
+  const setAutoCollect = (on: boolean) => {
+    autoCollect.current = on;
+    if (ask?.kind === "action") ask.answer({ kind: "autoCollect", on });
+  };
+  return { ...ui, canUndo, undo, setAutoCollect };
+}

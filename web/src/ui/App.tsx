@@ -1,0 +1,99 @@
+import React from "react";
+import { loadProgram, type ParProgram } from "../engine/par";
+import Board from "./Board";
+import PromptPanel from "./PromptPanel";
+import { readSave, useGame, type Start } from "./useGame";
+import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
+
+export default function App() {
+  const [program, setProgram] = React.useState<ParProgram | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [start, setStart] = React.useState<Start | null>(null);
+  React.useEffect(() => {
+    loadProgram(`${import.meta.env.BASE_URL}dragon.pvm`).then(
+      (p) => {
+        setProgram(p);
+        // Carry on with the saved game, if there is one.
+        const save = readSave();
+        if (save !== null) setStart({ kind: "load", save, n: 0 });
+      },
+      (e: unknown) => setLoadError(String(e))
+    );
+  }, []);
+
+  const [seedInput, setSeedInput] = React.useState("rng seed");
+  const begin = (seed: string) => setStart((s) => ({ kind: "new", seed, n: (s?.n ?? 0) + 1 }));
+  const autoCollect = React.useRef(true);
+  const game = useGame(program, start, autoCollect);
+  const { view } = game;
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "z" && (e.ctrlKey || e.metaKey) && game.canUndo) {
+        e.preventDefault();
+        game.undo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [game]);
+
+  return (
+    <div className="app" style={{ display: "flex", flexDirection: "column", height: "95vh" }}>
+      <div className="controlPanel">
+        <div>
+          <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
+          <button disabled={program === null} onClick={() => begin(seedInput)}>
+            Start game with specified random seed
+          </button>
+          <button
+            disabled={program === null}
+            onClick={() => {
+              const seed = `${Math.floor(Math.random() * 1_000_000_000)}`;
+              setSeedInput(seed);
+              begin(seed);
+            }}
+          >
+            Start game with random random seed
+          </button>
+        </div>
+        <div>
+          <button disabled={!game.canUndo} onClick={game.undo}>
+            Undo (ctrl + z)
+          </button>
+          <input
+            id="autocollectGoods"
+            type="checkbox"
+            defaultChecked={true}
+            onChange={(e) => game.setAutoCollect(e.target.checked)}
+          />
+          <label htmlFor="autocollectGoods">autocollect goods</label>
+        </div>
+        <div>{program === null ? (loadError ?? "loading the game…") : view ? `turn ${view.turn}` : ""}</div>
+      </div>
+      <div style={{ display: "flex", overflowY: "clip", flexGrow: 1 }}>
+        <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+          <PromptPanel log={game.log} ask={game.ask} ended={game.ended} error={game.error} />
+        </div>
+        <Board
+          world={game.world}
+          turn={view?.turn ?? 0}
+          pos={view?.pos ?? null}
+          artifacts={view?.character.artifacts ?? []}
+          lastVisitedCave={view?.lastVisitedCave}
+          ask={game.ask}
+        />
+        <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+          {view && (
+            <>
+              <RecipesWidget recipes={view.recipes} generator={view.recipeGenerator} />
+              <LostPagesWidget lostPages={view.lostPages} />
+              <InventoryWidget character={view.character} />
+              <SkillsWidget skills={view.character.skills} />
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

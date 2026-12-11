@@ -1,0 +1,95 @@
+// The player character: inventory, learned skills, found artifacts, and what they allow.
+export module Character
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  dragon/Inventory
+  dragon/Types
+  dragon/Util
+  dragon/World
+}
+
+export {
+  type Character = (Inventory, List<Types.Skill>, List<Types.Artifact>)!
+
+  dec Initial : Character
+
+  dec InventoryOf : [Character] Inventory
+  dec SkillsOf : [Character] List<Types.Skill>
+  dec ArtifactsOf : [Character] List<Types.Artifact>
+
+  dec HasSkill : [Character, Types.Skill] Bool
+  dec HasArtifact : [Character, Types.Artifact] Bool
+
+  dec WithInventory : [Character, Inventory] Character
+  dec WithSkill : [Character, Types.Skill] Character
+  dec WithArtifact : [Character, Types.Artifact] Character
+
+  // How many rubies, and of each good, can be carried: 2, +1 for Hefty Pockets, +1 for the backpack.
+  dec Capacity : [Character] Nat
+  // Hexes per move: 2, +1 for Swift Boots.
+  dec Speed : [Character] Nat
+  // Whether a move may pass through this cell.
+  dec CanTraverse : [Character, World.Cell] Bool
+
+  // Gains items, discarding what doesn't fit.
+  dec Gain : [Character, Inventory] Character
+  // Pays `cost`, then gains `gain` (discarding what doesn't fit). `.none!` if the cost can't be paid.
+  dec Trade : [Character, Inventory, Inventory] Option<Character>
+}
+
+def Initial = (Inventory.Initial, .end!, .end!)!
+
+def InventoryOf = [(inventory, _, _)!] inventory
+
+def SkillsOf = [(_, skills, _)!] skills
+
+def ArtifactsOf = [(_, _, artifacts)!] artifacts
+
+def HasSkill = [(_, skills, _)!, skill] List.Contains(skills, skill)
+
+def HasArtifact = [(_, _, artifacts)!, artifact] List.Contains(artifacts, artifact)
+
+def WithInventory = [(_, skills, artifacts)!, inventory] (inventory, skills, artifacts)!
+
+def WithSkill = [(inventory, skills, artifacts)!, skill] if {
+  List.Contains(skills, skill) => (inventory, skills, artifacts)!,
+  else => (inventory, Util.Append(skills, *(skill)), artifacts)!,
+}
+
+def WithArtifact = [(inventory, skills, artifacts)!, artifact] if {
+  List.Contains(artifacts, artifact) => (inventory, skills, artifacts)!,
+  else => (inventory, skills, Util.Append(artifacts, *(artifact)))!,
+}
+
+dec OneIf : [Bool] Nat
+def OneIf = [b] if { b => 1, else => 0 }
+
+def Capacity = [character]
+  2 + OneIf(HasSkill(character, .heftyPockets!)) + OneIf(HasArtifact(character, .leatherBackpack!))
+
+def Speed = [character] 2 + OneIf(HasSkill(character, .swiftBoots!))
+
+def CanTraverse = [character, (terrain, object, _)!] if {
+  object is .some o => o is .visited _,
+  else => terrain.case {
+    .forest! => HasSkill(character, .woodlandExplorer!),
+    .mountain! => HasSkill(character, .mountaineering!),
+    .plains! => .true!,
+    .lake! => .false!,
+    .void! => .false!,
+  },
+}
+
+def Gain = [character, items] WithInventory(
+  character,
+  Inventory.Limit(Inventory.Add(InventoryOf(character), items), Capacity(character)),
+)
+
+def Trade = [character, cost, gain] Inventory.Subtract(InventoryOf(character), cost).case {
+  .none! => .none!,
+  .some paid => .some WithInventory(character, Inventory.Limit(Inventory.Add(paid, gain), Capacity(character))),
+}

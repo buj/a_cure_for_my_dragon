@@ -1,0 +1,30 @@
+module StateTest
+
+import {
+  @core/Bool
+  @core/Nat
+  @core/Option
+  @core/Test
+  @rules/dragon/Rng
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/World
+}
+
+def TestFields: [Test] ! = [test] do {
+  let state = State.New(World.Default, (-5, 0)!, Rng.FromSeed("fields"))
+  let fields = State.Fields(state)
+  test.check("read fields as often as you like", fields.turn == 0 and fields.pos == (-5, 0)! and fields.turn == 0)
+  test.check("no cave visited yet", fields.lastCave == .none!)
+
+  let updated = fields.setTurn(7).setPos((1, 1)!).setLastCave(.some (0, 11)!).state
+  let after = State.Fields(updated)
+  test.check("set fields", after.turn == 7 and after.pos == (1, 1)! and after.lastCave == .some (0, 11)!)
+  test.check("other fields unchanged", after.world == World.Default and after.rng == fields.rng)
+  test.check("the original is untouched", State.Fields(state).turn == 0)
+  test.check("round trip", fields.state == state)
+
+  let (a) next = State.Random(state, 6)
+  test.check("random advances only the rng", State.Fields(next).rng != fields.rng and State.Fields(next).world == World.Default)
+  test.check("random in range", a < 6)
+} in !

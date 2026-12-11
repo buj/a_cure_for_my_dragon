@@ -1,0 +1,443 @@
+// The game's rules as pure functions over `State`.
+//
+// Interactions are split into what is legal right now (so the session only ever offers legal
+// options) and applying a choice. Randomness comes in as already-drawn numbers, so everything
+// here is deterministic and testable; the game session decides when to draw (and lets the
+// Golden Die reroll).
+export module Rules
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  dragon/Character
+  dragon/Inventory
+  dragon/Pages
+  dragon/Recipes
+  dragon/Rng
+  dragon/State
+  dragon/Types
+  dragon/Util
+  dragon/World
+}
+
+export {
+  // ---- Setting up ----
+
+  // The marked starting hexes the player may choose from.
+  dec StartCandidates : [World] List<Types.Pos>
+  // Where the initial building producing `resource` may stand: empty mountain (honey),
+  // lake (waterlily) or forest (mushroom) hexes.
+  dec BuildingSites : [World, Types.Resource] List<Types.Pos>
+  // A new game: the chosen start, and the honey, waterlily and mushroom buildings.
+  dec Setup : [World, Types.Pos, Types.Pos, Types.Pos, Types.Pos, Rng] State
+
+  // ---- Moving ----
+
+  // Where the player can move this turn. Home is only offered once all recipes are finished.
+  dec Destinations : [State] List<Types.Pos>
+  // Steps onto `target`: a new turn, and the hex is marked as visited. `.none!` if it isn't free.
+  dec MoveTo : [State, Types.Pos] Option<State>
+  // All recipes finished, and the player is back home.
+  dec Victory : [State] Bool
+  // The "dead end" rule: the player loses when nothing can take them anywhere: no hex to move to,
+  // no usable portal and no enterable cave next to them. Other interactions don't help.
+  dec DeadEnd : [State] Bool
+
+  // ---- Interacting with a neighbouring hex ----
+
+  dec Neighbours : [State] List<(Types.Pos, World.Cell)!>
+
+  // What a building on this terrain would produce.
+  dec ProducedOn : [World.Terrain] Option<Types.Resource>
+  // Builds on an empty mountain, lake or forest hex for one ruby.
+  dec CanBuild : [State, Types.Pos] Bool
+  dec Build : [State, Types.Pos] Option<State>
+  // Collects 10 of a building's good (as much as fits).
+  dec Collect : [State, Types.Resource] State
+
+  dec Gain : [State, Inventory] State
+
+  // Markets
+  type TradeKind = either { .goodForGood!, .rubyForGoods!, .goodsForRuby! }
+  type Trade = (Inventory, Inventory)!  // (cost, gain)
+  // The trades of a kind the character can afford.
+  dec MarketTrades : [Character, TradeKind] List<Trade>
+  dec ApplyTrade : [State, Trade] Option<State>
+
+  // The merchant (needs Negotiation) swaps one page for a raw page in another dialect.
+  dec CanUseMerchant : [Character] Bool
+  dec MerchantTakes : [Character] List<Types.Dialect>
+  // The dialects the merchant can give for `taken`: any other one the player has room for.
+  dec MerchantGives : [Character, Types.Dialect] List<Types.Dialect>
+  dec MerchantTrade : [State, Types.Dialect, Types.Dialect] Option<State>
+
+  // Sages translate a raw page for a ruby, then may teach one of their skills for another ruby.
+  dec Translatable : [Character] List<Types.Dialect>
+  dec Translate : [State, Types.Dialect] Option<State>
+  dec Learnable : [Character, Types.SageId] List<Types.Skill>
+  dec Learn : [State, Types.Skill] Option<State>
+
+  // Caves (need Spelunking, and not the same cave twice in a row).
+  dec CanEnterCave : [State, Types.Pos] Bool
+  dec CaveExits : [State, Types.Pos] List<Types.Pos>
+  // What a barrel may hold.
+  dec Barrels : List<Inventory>
+  // The artifacts the treasure may hold: the ones not found yet.
+  dec Treasures : [Character] List<Types.Artifact>
+  dec FindArtifact : [State, Types.Artifact] State
+  // Leaving a cave takes three turns, then steps onto the exit.
+  dec LeaveCave : [State, Types.Pos, Types.Pos] Option<State>
+
+  // Portals (need the Portal Stone) lead next to any other portal.
+  dec PortalExits : [State, Types.Pos] List<Types.Pos>
+
+  // Villages
+  dec VillageAt : [State, Types.Pos] Option<Pages.Village>
+  // Draws a page for the village at `pos` (`shift` as for `Pages.Draw`).
+  dec RevealVillagePage : [State, Types.Pos, Nat] Option<(Pages.LostPage) State>
+  dec BuyVillagePage : [State, Types.Pos] Option<State>
+
+  // Marlon. Recipes are referred to by their index (0, 1, 2).
+  dec DialectRevealable : [State] List<Nat>
+  dec IngredientsRevealable : [State] List<Nat>
+  dec Contributable : [State] List<Nat>
+  // Pays the recipe's ruby price and draws its dialect (`index` into the remaining dialects).
+  dec RevealDialect : [State, Nat, Nat] Option<State>
+  // Pays the translated pages and draws the ingredients (pair, first amount, second amount).
+  dec RevealIngredients : [State, Nat, Nat, Nat, Nat] Option<State>
+  dec Contribute : [State, Nat, Inventory.PerResource] Option<State>
+}
+
+// ---- Setting up ----
+
+def StartCandidates = [world] World.Positions(world, box [(_, _, start)!] start == .candidate!)
+
+def BuildingSites = [world, resource] World.Positions(world, box [cell] if {
+  World.IsFree(cell) and ProducedOn(World.TerrainOf(cell)) is .some r => r == resource,
+  else => .false!,
+})
+
+def Setup = [world, start, honey, waterlily, mushroom, rng] do {
+  let world = MarkHome(world, start)
+  let world = PlaceBuilding(world, honey, .honey!)
+  let world = PlaceBuilding(world, waterlily, .waterlily!)
+  let world = PlaceBuilding(world, mushroom, .mushroom!)
+} in State.New(world, start, rng)
+
+dec MarkHome : [World, Types.Pos] World
+def MarkHome = [world, pos] World.Get(world, pos).case {
+  .some(terrain, object, _)! => World.Set(world, pos, (terrain, object, .chosen!)!),
+  .none! => world,
+}
+
+dec PlaceBuilding : [World, Types.Pos, Types.Resource] World
+def PlaceBuilding = [world, pos, resource] World.Get(world, pos).case {
+  .some(terrain, _, start)! => World.Set(world, pos, (terrain, .some .production resource, start)!),
+  .none! => world,
+}
+
+// ---- Moving ----
+
+dec Passable : [State] box [World.Cell] Bool
+def Passable = [state] let character = State.Fields(state).character in box [cell] Character.CanTraverse(character, cell)
+
+def Destinations = [state] do {
+  let world = State.Fields(state).world
+  let finished = Recipes.AllFinished(State.Fields(state).recipes)
+  let speed = Character.Speed(State.Fields(state).character)
+} in List.Filter(World.Destinations(world, State.Fields(state).pos, speed, Passable(state)), box [p] if {
+  World.Get(world, p) is .some(_, _, start)! and start == .chosen! => finished,
+  else => .true!,
+})
+
+def MoveTo = [state, target] World.Get(State.Fields(state).world, target).case {
+  .some(terrain, object, start)! => if {
+    object == .none! =>
+      let fields = State.Fields(state) in
+      let turn = fields.turn + 1 in
+      .some fields
+        .setTurn(turn)
+        .setPos(target)
+        .setWorld(World.Set(fields.world, target, (terrain, .some .visited turn, start)!))
+        .state,
+    else => .none!,
+  },
+  .none! => .none!,
+}
+
+def Victory = [state] if {
+  Recipes.AllFinished(State.Fields(state).recipes)
+    and World.Get(State.Fields(state).world, State.Fields(state).pos) is .some(_, _, start)! =>
+    start == .chosen!,
+  else => .false!,
+}
+
+def DeadEnd = [state] if {
+  List.Length(Destinations(state)) > 0 => .false!,
+  List.Any(Neighbours(state), box [(p, (_, object, _)!)!] if {
+    object == .some .portal! => List.Length(PortalExits(state, p)) > 0,
+    object == .some .cave! => CanEnterCave(state, p),
+    else => .false!,
+  }) => .false!,
+  else => .true!,
+}
+
+// ---- Interacting ----
+
+def Neighbours = [state] World.Neighbours(State.Fields(state).world, State.Fields(state).pos)
+
+def ProducedOn = [terrain] terrain.case {
+  .mountain! => .some .honey!,
+  .lake! => .some .waterlily!,
+  .forest! => .some .mushroom!,
+  .plains! => .none!,
+  .void! => .none!,
+}
+
+def CanBuild = [state, pos] Build(state, pos) is .some _
+
+def Build = [state, pos] if {
+  World.Get(State.Fields(state).world, pos) is .some(terrain, object, start)!
+    and object == .none!
+    and ProducedOn(terrain) is .some resource
+    and Character.Trade(State.Fields(state).character, Inventory.Rubies(1), Inventory.Empty) is .some character =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setCharacter(character)
+      .setWorld(World.Set(fields.world, pos, (terrain, .some .production resource, start)!))
+      .state,
+  else => .none!,
+}
+
+def Gain = [state, items] let fields = State.Fields(state) in fields.setCharacter(Character.Gain(fields.character, items)).state
+
+def Collect = [state, resource] Gain(state, Inventory.Goods(resource, 10))
+
+// Markets
+
+dec Swap : [Inventory, Inventory] Trade
+def Swap = [cost, gain] (cost, gain)!
+
+dec AllTrades : [TradeKind] List<Trade>
+def AllTrades = [kind] kind.case {
+  .goodForGood! => *(
+    Swap(Inventory.Goods(.mushroom!, 1), Inventory.Goods(.honey!, 1)),
+    Swap(Inventory.Goods(.mushroom!, 1), Inventory.Goods(.waterlily!, 1)),
+    Swap(Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1)),
+    Swap(Inventory.Goods(.honey!, 1), Inventory.Goods(.waterlily!, 1)),
+    Swap(Inventory.Goods(.waterlily!, 1), Inventory.Goods(.honey!, 1)),
+    Swap(Inventory.Goods(.waterlily!, 1), Inventory.Goods(.mushroom!, 1)),
+  ),
+  .rubyForGoods! => *(
+    Swap(Inventory.Rubies(1), Inventory.Goods(.honey!, 2)),
+    Swap(Inventory.Rubies(1), Inventory.Goods(.mushroom!, 2)),
+    Swap(Inventory.Rubies(1), Inventory.Goods(.waterlily!, 2)),
+    Swap(Inventory.Rubies(1), Inventory.Add(Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1))),
+    Swap(Inventory.Rubies(1), Inventory.Add(Inventory.Goods(.honey!, 1), Inventory.Goods(.waterlily!, 1))),
+    Swap(Inventory.Rubies(1), Inventory.Add(Inventory.Goods(.mushroom!, 1), Inventory.Goods(.waterlily!, 1))),
+  ),
+  .goodsForRuby! => *(
+    Swap(Inventory.Goods(.honey!, 2), Inventory.Rubies(1)),
+    Swap(Inventory.Goods(.mushroom!, 2), Inventory.Rubies(1)),
+    Swap(Inventory.Goods(.waterlily!, 2), Inventory.Rubies(1)),
+    Swap(Inventory.Add(Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1)), Inventory.Rubies(1)),
+    Swap(Inventory.Add(Inventory.Goods(.honey!, 1), Inventory.Goods(.waterlily!, 1)), Inventory.Rubies(1)),
+    Swap(Inventory.Add(Inventory.Goods(.mushroom!, 1), Inventory.Goods(.waterlily!, 1)), Inventory.Rubies(1)),
+  ),
+}
+
+def MarketTrades = [character, kind] List.Filter(AllTrades(kind), box [(cost, gain)!]
+  Character.Trade(character, cost, gain) is .some _)
+
+def ApplyTrade = [state, (cost, gain)!] Character.Trade(State.Fields(state).character, cost, gain).case {
+  .some character => .some State.Fields(state).setCharacter(character).state,
+  .none! => .none!,
+}
+
+// The merchant
+
+def CanUseMerchant = [character] Character.HasSkill(character, .negotiation!)
+
+def MerchantTakes = [character] let inventory = Character.InventoryOf(character) in
+  List.Filter(Types.Dialects, box [d] Inventory.RawOf(inventory, d) + Inventory.TranslatedOf(inventory, d) > 0)
+
+def MerchantGives = [character, taken] let inventory = Character.InventoryOf(character) in
+  List.Filter(*(.bird!, .dragonfly!, .fish!, .mouse!), box [d] d != taken and Inventory.PageRoom(inventory, d) > 0)
+
+def MerchantTrade = [state, taken, given] do {
+  let character = State.Fields(state).character
+  let inventory = Character.InventoryOf(character)
+  // A raw page is given away before a translated one.
+  let cost = if {
+    Inventory.RawOf(inventory, taken) > 0 => Inventory.RawPages(taken, 1),
+    else => Inventory.TranslatedPages(taken, 1),
+  }
+} in if {
+  CanUseMerchant(character) and List.Contains(MerchantGives(character, taken), given)
+    and Character.Trade(character, cost, Inventory.RawPages(given, 1)) is .some character =>
+    .some State.Fields(state).setCharacter(character).state,
+  else => .none!,
+}
+
+// Sages
+
+def Translatable = [character] let inventory = Character.InventoryOf(character) in if {
+  Inventory.RubiesOf(inventory) > 0 =>
+    List.Filter(*(.bird!, .dragonfly!, .fish!, .mouse!), box [d] Inventory.RawOf(inventory, d) > 0),
+  else => .end!,
+}
+
+def Translate = [state, dialect] Character.Trade(
+  State.Fields(state).character,
+  Inventory.Add(Inventory.Rubies(1), Inventory.RawPages(dialect, 1)),
+  Inventory.TranslatedPages(dialect, 1),
+).case {
+  .some character => .some State.Fields(state).setCharacter(character).state,
+  .none! => .none!,
+}
+
+def Learnable = [character, sage] if {
+  Inventory.RubiesOf(Character.InventoryOf(character)) > 0 =>
+    List.Filter(Types.SageSkills(sage), box [s] not Character.HasSkill(character, s)),
+  else => .end!,
+}
+
+def Learn = [state, skill] Character.Trade(State.Fields(state).character, Inventory.Rubies(1), Inventory.Empty).case {
+  .some character => .some State.Fields(state).setCharacter(Character.WithSkill(character, skill)).state,
+  .none! => .none!,
+}
+
+// Caves
+
+def CaveExits = [state, pos] World.Destinations(State.Fields(state).world, pos, 1, Passable(state))
+
+def CanEnterCave = [state, pos] if {
+  not Character.HasSkill(State.Fields(state).character, .spelunking!) => .false!,
+  State.Fields(state).lastCave == .some pos => .false!,
+  World.Get(State.Fields(state).world, pos) is .some(_, object, _)! and object == .some .cave! =>
+    List.Length(CaveExits(state, pos)) > 0,
+  else => .false!,
+}
+
+def Barrels = *(
+  Inventory.Rubies(2),
+  Inventory.Rubies(3),
+  Inventory.Add(Inventory.Rubies(1), (0, (1, 1, 1)!, Inventory.NoPages, Inventory.NoPages)!),
+)
+
+def Treasures = [character] List.Filter(Types.Artifacts, box [a] not Character.HasArtifact(character, a))
+
+def FindArtifact = [state, artifact]
+  let fields = State.Fields(state) in fields.setCharacter(Character.WithArtifact(fields.character, artifact)).state
+
+def LeaveCave = [state, cave, exit]
+  let fields = State.Fields(state) in
+  MoveTo(fields.setTurn(fields.turn + 3).setLastCave(.some cave).state, exit)
+
+// Portals
+
+def PortalExits = [state, portal] if {
+  Character.HasArtifact(State.Fields(state).character, .portalStone!) =>
+    let world = State.Fields(state).world in
+    World.Positions(world, box [(_, object, _)!] object == .some .portal!)
+      ->List.Filter(box [p] p != portal)
+      ->List.FlatMap(box [p] World.Destinations(world, p, 1, Passable(state)))
+      ->List.Dedup,
+  else => .end!,
+}
+
+// Villages
+
+def VillageAt = [state, pos] if {
+  World.Get(State.Fields(state).world, pos) is .some(_, object, _)! and object is .some o and o is .village v => .some v,
+  else => .none!,
+}
+
+dec WithVillage : [State, Types.Pos, Pages.Village] State
+def WithVillage = [state, pos, village] World.Get(State.Fields(state).world, pos).case {
+  .some(terrain, _, start)! =>
+    let fields = State.Fields(state) in fields.setWorld(World.Set(fields.world, pos, (terrain, .some .village village, start)!)).state,
+  .none! => state,
+}
+
+def RevealVillagePage = [state, pos, shift] if {
+  VillageAt(state, pos) is .some village and Pages.Draw(State.Fields(state).wheel, shift) is .some(page) wheel =>
+    .some(page) WithVillage(State.Fields(state).setWheel(wheel).state, pos, Pages.Reveal(village, page)),
+  else => .none!,
+}
+
+def BuyVillagePage = [state, pos] if {
+  VillageAt(state, pos) is .some village
+    and Pages.Purchase(village, Character.InventoryOf(State.Fields(state).character)) is .some(village, inventory)! =>
+    let fields = State.Fields(state) in
+    .some WithVillage(fields.setCharacter(Character.WithInventory(fields.character, inventory)).state, pos, village),
+  else => .none!,
+}
+
+// Marlon
+
+dec RecipeIndices : [State, box [Recipes.Recipe] Bool] List<Nat>
+def RecipeIndices = [state, where] List.FilterMap(List.Enumerate(State.Fields(state).recipes), box [(i) r] if {
+  where(r) => .some i,
+  else => .none!,
+})
+
+def DialectRevealable = [state] let rubies = Inventory.RubiesOf(Character.InventoryOf(State.Fields(state).character)) in
+  RecipeIndices(state, box [r] if {
+    r is .unknown(_, price)! => rubies >= price,
+    else => .false!,
+  })
+
+def IngredientsRevealable = [state] let inventory = Character.InventoryOf(State.Fields(state).character) in
+  RecipeIndices(state, box [r] if {
+    r is .dialect(dialect, pages)! => Inventory.TranslatedOf(inventory, dialect) >= pages,
+    else => .false!,
+  })
+
+def Contributable = [state] RecipeIndices(state, box [r] r is .collecting _)
+
+dec RecipeAt : [State, Nat] Option<Recipes.Recipe>
+def RecipeAt = [state, index] State.Fields(state).recipes->List.Drop(index)->List.First
+
+dec Pay : [State, Inventory] Option<State>
+def Pay = [state, cost] Character.Trade(State.Fields(state).character, cost, Inventory.Empty).case {
+  .some character => .some State.Fields(state).setCharacter(character).state,
+  .none! => .none!,
+}
+
+def RevealDialect = [state, index, draw] if {
+  RecipeAt(state, index) is .some recipe and recipe is .unknown(_, price)!
+    and Pay(state, Inventory.Rubies(price)) is .some state
+    and Recipes.RevealDialect(recipe, State.Fields(state).generator, draw) is .some(recipe, generator)! =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setGenerator(generator)
+      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+      .state,
+  else => .none!,
+}
+
+def RevealIngredients = [state, index, pair, first, second] if {
+  RecipeAt(state, index) is .some recipe and recipe is .dialect(dialect, pages)!
+    and Pay(state, Inventory.TranslatedPages(dialect, pages)) is .some state
+    and Recipes.RevealIngredients(recipe, State.Fields(state).generator, pair, first, second) is .some(recipe, generator)! =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setGenerator(generator)
+      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+      .state,
+  else => .none!,
+}
+
+def Contribute = [state, index, offered] if {
+  RecipeAt(state, index) is .some recipe
+    and Recipes.Contribute(recipe, Character.InventoryOf(State.Fields(state).character), offered) is .some(recipe, inventory)! =>
+    let fields = State.Fields(state) in
+    .some fields
+      .setCharacter(Character.WithInventory(fields.character, inventory))
+      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+      .state,
+  else => .none!,
+}

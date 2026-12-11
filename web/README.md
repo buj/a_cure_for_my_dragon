@@ -1,0 +1,48 @@
+# The game in the browser
+
+A Vite + React app that runs the Par game (`../par`) in the browser, through the wasm host (`../host`).
+
+- `src/engine/` talks to the game:
+  - `par.ts` loads the wasm host and the compiled game;
+  - `protocol.ts` is a hand-written TypeScript mirror of the game protocol in `par/src/dragon/Game.par`:
+    one class per session type, and each object can be used only once;
+  - `data.ts` decodes the plain data the game sends into the types in `model.ts`.
+- `src/ui/` is the interface:
+  - `driver.ts` walks the protocol and asks the player whenever the protocol needs an answer;
+  - `useGame.ts` turns that into React state;
+  - `Board.tsx` and `widgets.tsx` come from the old UI (`../src/ui`);
+  - on a turn, click a hex to move there, or long-press a hex next to you to interact with it;
+  - undo (button or ctrl + z) and automatic collecting come from the Par game's transformers;
+  - after every action the game is saved in localStorage (the state the game hands over, and the
+    log), and a reload carries on from there.
+
+There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game.
+
+## Building
+The engine needs the `par` CLI and `wasm-bindgen`, both at the versions pinned in `../host/Cargo.toml`:
+```bash
+PAR=/path/to/par npm run engine
+```
+```bash
+npm install && npm run dev
+```
+
+## Tests
+```bash
+npm test
+```
+This runs, in Node:
+- a scripted session;
+- undo, and saving and loading (through JSON, as in localStorage);
+- a random player that plays several games (half from `Game.Sandbox`, which has every skill and
+  artifact) through every part of the protocol.
+
+A mismatch between the mirror and the Par types would crash the game, so this catches one.
+
+End to end, against a production build:
+```bash
+npm run build && npx vite preview --port 4173
+```
+```bash
+node e2e/smoke.mjs
+```

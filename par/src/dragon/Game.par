@@ -1,0 +1,690 @@
+// The game flow, as a session type: everything the game offers, every answer the player may give,
+// and in what order. The types below are the formal definition of how the game is played; the
+// definitions after them implement the game's side, and the compiler holds them to it.
+//
+// Three ideas recur:
+// - A `Pick` lets the player choose one element of a list the game offers. The player can only take
+//   an element the game handed over, so there is nothing to check afterwards.
+// - A `Menu` is a pick the player may also leave. Leaving is a branch of the protocol, not an
+//   element of the list, so a player can always get out, and the list may be empty.
+// - After choosing an action, the game answers with a typed `either` naming what happens next. That
+//   is how the next step of the protocol can depend on a choice made at runtime.
+//
+// The implementation passes the player's channel (`dual` of the protocol) through helpers: each one
+// carries out a part of the protocol and hands the rest of the channel back, like `List.Copy` does.
+// That keeps each part separate while the whole game stays total: every interaction ends.
+export module Game
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/String
+  @rules/dragon/Character
+  @rules/dragon/Inventory
+  @rules/dragon/Pages
+  @rules/dragon/Recipes
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+}
+
+export {
+  // ---- Building blocks ----
+
+  // Choosing one element of a non-empty list. The game sends the whole list (to display), then offers
+  // the elements one at a time, going round in a circle; the player takes the one it wants.
+  type Pick<a, k> = (List<a>) Walk<a, k>
+
+  // The elements of a pick, one at a time.
+  type Walk<a, k> = iterative@pick (a) choice {
+    .take => k,
+    .skip => self@pick,
+  }
+
+  // Choosing one of the offered options, or leaving. The game sends all options (to display); then the
+  // player either leaves, or asks for the options one at a time and takes one. After the last option,
+  // they start again from the first. The list may be empty: then only leaving makes sense.
+  type Menu<a, chosen, k> = (List<a>) iterative@menu choice {
+    .leave => k,
+    .next => either {
+      .item(a) choice {
+        .take => chosen,
+        .skip => self@menu,
+      },
+      .end self@menu,
+    },
+  }
+
+  // A die roll. With the Golden Die (and more than one possible result), the player sees the result
+  // and may roll once more, but must then keep the second result.
+  type Reveal<a, k> = either {
+    .shown(a) k,
+    .offer(a) choice {
+      .keep => k,
+      .reroll => (a) k,
+    },
+  }
+
+  // What the player sees (everything but the random generator). Ask for any field, as often as you like.
+  type View = box choice {
+    .turn => Nat,
+    .pos => Types.Pos,
+    .world => World,
+    .character => Character,
+    // How many rubies, and of each good, the character can carry.
+    .capacity => Nat,
+    .recipes => List<Recipes.Recipe>,
+    .wheel => Pages.Wheel,
+    .lastCave => Option<Types.Pos>,
+    // What recipe details are still to be drawn. Public: the paper sheet crosses them out as used.
+    .generator => Recipes.Generator,
+    // The actions the turn offers, so a player can see them before deciding what to do (`.act`
+    // offers the same ones).
+    .actions => List<Action>,
+  }
+
+  // ---- The game ----
+
+  // A new game: give it a seed (any text), then set it up.
+  type NewGame = [String] Setup<Game>
+
+  // The board; then the starting hex (one of the three banners), and the hexes of the beehive,
+  // the lily pond and the mushroom farm, in that order.
+  type Setup<k> = (World) Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, k>>>>
+
+  // One step of the game at a time: the view, then the game is either over, or offers the turn.
+  type Game = iterative@turn (View) either {
+    // All three potions are made, and the player is back home.
+    .won!,
+    // Nowhere left to go: the rules' "dead end", the player loses.
+    .deadEnd!,
+    .turn choice {
+      .act => Pick<Action, Outcome<self@turn>>,
+      // The current state: to save the game, or to come back to (undo).
+      .save => (State) self@turn,
+      .quit* => !,
+    },
+  }
+
+  // What the player can do this turn. Only legal actions are offered.
+  type Action = either {
+    .move Types.Pos,
+    .collect(Types.Pos, Types.Resource)!,
+    .build(Types.Pos, Types.Resource)!,
+    .market Types.Pos,
+    .merchant Types.Pos,
+    .sage(Types.Pos, Types.SageId)!,
+    .marlon Types.Pos,
+    .village Types.Pos,
+    .cave Types.Pos,
+    .portal Types.Pos,
+  }
+
+  // The game's answer to the chosen action, and what follows from it.
+  type Outcome<k> = either {
+    .moved k,
+    .collected(Types.Resource) k,
+    .built(Types.Resource) k,
+    .market Market<k>,
+    .merchant Merchant<k>,
+    .sage Sage<k>,
+    .marlon Marlon<k>,
+    .village Village<k>,
+    .cave Cave<k>,
+    // Where to come out, next to one of the other portals. Costs a turn.
+    .portal Pick<Types.Pos, k>,
+  }
+
+  // ---- Interactions ----
+
+  // Trade as many times as you like: `(cost, gain)`, only the affordable ones.
+  type Market<k> = iterative@market Menu<Rules.Trade, self@market, k>
+
+  // Give up a page in one dialect for a raw page in another: `(give, get)`.
+  type Merchant<k> = iterative@merchant Menu<(Types.Dialect, Types.Dialect)!, self@merchant, k>
+
+  // Translate pages for a ruby each; after each one, the sage may teach a skill for another ruby.
+  type Sage<k> = iterative@sage Menu<Types.Dialect, Learn<self@sage>, k>
+
+  type Learn<k> = either {
+    // Nothing left to learn from this sage, or no ruby to pay with.
+    .nothing k,
+    // Take a skill, or leave without learning one.
+    .offer Menu<Types.Skill, k, k>,
+  }
+
+  // Marlon's three services; each lists the recipes it applies to, by index (0, 1, 2).
+  type Marlon<k> = iterative@marlon choice {
+    .leave => k,
+    // Pay the recipe's rubies; its dialect is rolled.
+    .revealDialect => Menu<Nat, Reveal<Types.Dialect, self@marlon>, self@marlon>,
+    // Pay the translated pages; the pair of ingredients is rolled, then the two amounts.
+    .revealIngredients => Menu<Nat, Reveal<(Types.Resource, Types.Resource)!, Reveal<Nat, Reveal<Nat, self@marlon>>>, self@marlon>,
+    // Bring ingredients for a recipe.
+    .give => Menu<Nat, Give<self@marlon>, self@marlon>,
+  }
+
+  // For each ingredient the recipe still needs: how many to give. Then the updated recipe.
+  type Give<k> = recursive@give either {
+    .amount(Types.Resource) Pick<Nat, self@give>,
+    .done(Recipes.Recipe) k,
+  }
+
+  // A village reveals a page when nothing is on sale; otherwise the page on sale is bought, which
+  // reveals the second page, if any.
+  type Village<k> = either {
+    .revealed Reveal<Pages.LostPage, k>,
+    .bought(Pages.LostPage) either {
+      .revealed Reveal<Pages.LostPage, k>,
+      .soldOut k,
+    },
+  }
+
+  // The first barrel, then left to the treasure chest or right to the second barrel, then out.
+  type Cave<k> = Reveal<Inventory, choice {
+    .barrel => Reveal<Inventory, Pick<Types.Pos, k>>,
+    .treasure => either {
+      .found Reveal<Types.Artifact, Pick<Types.Pos, k>>,
+      // All three artifacts are found already: the chest is empty.
+      .empty Pick<Types.Pos, k>,
+    },
+  }>
+
+  dec NewGame : NewGame
+
+  // Runs the setup on the player's channel; hands back the new game's state and the rest.
+  dec SetUp : [String, <k> dual Setup<k>] (State) dual k
+
+  // Continues a game from a saved state.
+  dec Resume : [State] Game
+
+  // A game already set up, with every skill and artifact and plenty of goods and pages: for tests and
+  // for trying out the UI. Normal play never uses it.
+  dec Sandbox : [String] Game
+  dec SandboxState : [String] State
+
+  // The actions offered in a state.
+  dec Actions : [State] List<Action>
+}
+
+// ---- The game ----
+
+def NewGame = [seed] chan player {
+  let (state) player = SetUp(seed, player)
+  player <> Resume(state)
+}
+
+def SetUp = [seed, <k> player] chan result {
+  let world = World.Default
+  player(world)
+  let (home) player = PickFrom(Util.NonEmpty(Rules.StartCandidates(world), (0, 0)!), player)
+  let (honey) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .honey!), (0, 0)!), player)
+  let (waterlily) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .waterlily!), (0, 0)!), player)
+  let (mushroom) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .mushroom!), (0, 0)!), player)
+  result(Rules.Setup(world, home, honey, waterlily, mushroom, Rng.FromSeed(seed)))
+  result <> player
+}
+
+def Resume = [state] chan player {
+  player.begin@turn
+  player(ViewOf(state))
+  if Rules.Victory(state) => { player.won! }
+  let actions = Actions(state)
+  if Rules.DeadEnd(state) or actions == .end! => { player.deadEnd! }
+  player.turn
+  player.case {
+    .quit* => { player! }
+    .save => {
+      player(state)
+      player.loop@turn
+    }
+    .act => {
+      let (action) player = PickFrom(Util.NonEmpty(actions, .move State.Fields(state).pos), player)
+      action.case {
+        .move target => {
+          player.moved
+          let state = Rules.MoveTo(state, target)->Util.OrElse(state)
+          player.loop@turn
+        }
+        .collect(_, resource)! => {
+          player.collected(resource)
+          let state = Rules.Collect(state, resource)
+          player.loop@turn
+        }
+        .build(pos, resource)! => {
+          player.built(resource)
+          let state = Rules.Build(state, pos)->Util.OrElse(state)
+          player.loop@turn
+        }
+        .market _ => {
+          player.market
+          let (state) player = MarketSession(state, player)
+          player.loop@turn
+        }
+        .merchant _ => {
+          player.merchant
+          let (state) player = MerchantSession(state, player)
+          player.loop@turn
+        }
+        .sage(_, sage)! => {
+          player.sage
+          let (state) player = SageSession(state, sage, player)
+          player.loop@turn
+        }
+        .marlon _ => {
+          player.marlon
+          let (state) player = MarlonSession(state, player)
+          player.loop@turn
+        }
+        .village pos => {
+          player.village
+          let (state) player = VillageSession(state, pos, player)
+          player.loop@turn
+        }
+        .cave pos => {
+          player.cave
+          let (state) player = CaveSession(state, pos, player)
+          player.loop@turn
+        }
+        .portal pos => {
+          player.portal
+          let (state) player = PortalSession(state, pos, player)
+          player.loop@turn
+        }
+      }
+    }
+  }
+}
+
+dec ViewOf : [State] View
+def ViewOf = [state] let fields = State.Fields(state) in box case {
+  .turn => fields.turn,
+  .pos => fields.pos,
+  .world => fields.world,
+  .character => fields.character,
+  .capacity => Character.Capacity(fields.character),
+  .recipes => fields.recipes,
+  .wheel => fields.wheel,
+  .lastCave => fields.lastCave,
+  .generator => fields.generator,
+  .actions => Actions(state),
+}
+
+def Actions = [state] do {
+  let moves: List<Action> = List.Map(Rules.Destinations(state), box [p] .move p)
+  let others = List.FilterMap(Rules.Neighbours(state), box [(pos, (terrain, object, _)!)!] ActionAt(state, pos, terrain, object))
+} in Util.Append(moves, others)
+
+// What interacting with a neighbouring hex would do, if anything.
+dec ActionAt : [State, Types.Pos, World.Terrain, Option<World.Object>] Option<Action>
+def ActionAt = [state, pos, terrain, object] let character = State.Fields(state).character in object.case {
+  .none! => if {
+    Rules.CanBuild(state, pos) and Rules.ProducedOn(terrain) is .some resource => .some .build(pos, resource)!,
+    else => .none!,
+  },
+  .some o => o.case {
+    .production resource => .some .collect(pos, resource)!,
+    .market! => if { MarketTrades(character) != .end! => .some .market pos, else => .none! },
+    .merchant! => if { MerchantSwaps(character) != .end! => .some .merchant pos, else => .none! },
+    .sage sage => if { Rules.Translatable(character) != .end! => .some .sage(pos, sage)!, else => .none! },
+    .marlon! => if { MarlonHelps(state) => .some .marlon pos, else => .none! },
+    .village village => if {
+      Pages.NeedsReveal(village) => .some .village pos,
+      Pages.Purchase(village, Character.InventoryOf(character)) is .some _ => .some .village pos,
+      else => .none!,
+    },
+    .cave! => if { Rules.CanEnterCave(state, pos) => .some .cave pos, else => .none! },
+    .portal! => if { Rules.PortalExits(state, pos) != .end! => .some .portal pos, else => .none! },
+    .visited _ => .none!,
+  },
+}
+
+def Sandbox = [seed] Resume(SandboxState(seed))
+
+def SandboxState = [seed] do {
+  let state = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed(seed))
+  let fields = State.Fields(state)
+  let character = List.ForEach(fields.character, *(.heftyPockets!, .negotiation!, .woodlandExplorer!, .swiftBoots!, .spelunking!, .mountaineering!), box [c, s] Character.WithSkill(c, s))
+  let character = List.ForEach(character, *(.leatherBackpack!, .portalStone!, .goldenDie!), box [c, a] Character.WithArtifact(c, a))
+  // Rubies and goods up to the capacity of 4; per dialect, one raw and two translated pages.
+  let character = Character.Gain(character, (4, (4, 4, 4)!, (1, 1, 1, 1)!, (2, 2, 2, 2)!)!)
+} in fields.setCharacter(character).state
+
+// ---- Building blocks ----
+
+// Runs a pick on the player's channel; hands back the chosen element and the rest of the channel.
+dec PickFrom : [<a: data> (a) List<a>, <k> dual Pick<a, k>] (a) dual k
+def PickFrom = [<a: data> (first) rest, <k> player] chan result {
+  player(.item(first) rest)
+  let current = first
+  let queue = rest
+  player.begin@pick
+  player(current)
+  player.case {
+    .take => {
+      result(current)
+      result <> player
+    }
+    .skip => {
+      let (current) queue = queue.case {
+        .item(next) more => (next) more,
+        .end! => (first) rest,
+      }
+      player.loop@pick
+    }
+  }
+}
+
+// Runs a menu on the player's channel; hands back what the player did, with the rest of the channel.
+dec MenuFrom : [<a: data> List<a>, <c, k> dual Menu<a, c, k>] either { .chosen(a) dual c, .left dual k }
+def MenuFrom = [<a: data> options, <c, k> player] chan result {
+  player(options)
+  let queue = options
+  player.begin@menu
+  player.case {
+    .leave => {
+      result.left
+      result <> player
+    }
+    .next => {
+      queue.case {
+        .end! => {
+          player.end
+          let queue = options
+          player.loop@menu
+        }
+        .item(option) more => {
+          player.item(option)
+          player.case {
+            .take => {
+              result.chosen(option)
+              result <> player
+            }
+            .skip => {
+              let queue = more
+              player.loop@menu
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// Rolls among `outcomes`, offering the Golden Die's reroll if the player owns it. Hands back the
+// index of the result and the state with its random generator advanced.
+dec Roll : [State, <a: data> (a) List<a>, <k> dual Reveal<a, k>] (Nat) (State) dual k
+def Roll = [state, <a: data> (first) rest, <k> player] chan result {
+  let outcomes = .item(first) rest
+  let count = List.Length(outcomes)
+  let (index) state = State.Random(state, count)
+  let value = Util.At(outcomes, index, first)
+  if Character.HasArtifact(State.Fields(state).character, .goldenDie!) and count > 1 => {
+    player.offer(value)
+    player.case {
+      .keep => {
+        result(index)
+        result(state)
+        result <> player
+      }
+      .reroll => {
+        let (index) state = State.Random(state, count)
+        player(Util.At(outcomes, index, first))
+        result(index)
+        result(state)
+        result <> player
+      }
+    }
+  }
+  player.shown(value)
+  result(index)
+  result(state)
+  result <> player
+}
+
+// ---- Interactions ----
+
+// The trades the character can afford, of all three kinds.
+dec MarketTrades : [Character] List<Rules.Trade>
+def MarketTrades = [character]
+  List.FlatMap(*(.goodForGood!, .rubyForGoods!, .goodsForRuby!), box [kind] Rules.MarketTrades(character, kind))
+
+dec MarketSession : [State, <k> dual Market<k>] (State) dual k
+def MarketSession = [state, <k> player] chan result {
+  player.begin@market
+  MenuFrom(MarketTrades(State.Fields(state).character), player).case {
+    .left player => {
+      result(state)
+      result <> player
+    }
+    .chosen(trade) player => {
+      let state = Rules.ApplyTrade(state, trade)->Util.OrElse(state)
+      player.loop@market
+    }
+  }
+}
+
+// The page swaps the merchant offers: `(give, get)`.
+dec MerchantSwaps : [Character] List<(Types.Dialect, Types.Dialect)!>
+def MerchantSwaps = [character] if {
+  Rules.CanUseMerchant(character) =>
+    List.FlatMap(Rules.MerchantTakes(character), box [give]
+      List.Map(Rules.MerchantGives(character, give), box [get] (give, get)!)),
+  else => .end!,
+}
+
+dec MerchantSession : [State, <k> dual Merchant<k>] (State) dual k
+def MerchantSession = [state, <k> player] chan result {
+  player.begin@merchant
+  MenuFrom(MerchantSwaps(State.Fields(state).character), player).case {
+    .left player => {
+      result(state)
+      result <> player
+    }
+    .chosen((give, get)!) player => {
+      let state = Rules.MerchantTrade(state, give, get)->Util.OrElse(state)
+      player.loop@merchant
+    }
+  }
+}
+
+dec SageSession : [State, Types.SageId, <k> dual Sage<k>] (State) dual k
+def SageSession = [state, sage, <k> player] chan result {
+  player.begin@sage
+  MenuFrom(Rules.Translatable(State.Fields(state).character), player).case {
+    .left player => {
+      result(state)
+      result <> player
+    }
+    .chosen(dialect) player => {
+      let state = Rules.Translate(state, dialect)->Util.OrElse(state)
+      let learnable = Rules.Learnable(State.Fields(state).character, sage)
+      if learnable == .end! => {
+        player.nothing
+        player.loop@sage
+      }
+      player.offer
+      MenuFrom(learnable, player).case {
+        .left player => {
+          player.loop@sage
+        }
+        .chosen(skill) player => {
+          let state = Rules.Learn(state, skill)->Util.OrElse(state)
+          player.loop@sage
+        }
+      }
+    }
+  }
+}
+
+// Whether Marlon has anything to offer.
+dec MarlonHelps : [State] Bool
+def MarlonHelps = [state] List.Length(Rules.DialectRevealable(state)) + List.Length(Rules.IngredientsRevealable(state))
+  + List.Length(Rules.Contributable(state)) > 0
+
+dec MarlonSession : [State, <k> dual Marlon<k>] (State) dual k
+def MarlonSession = [state, <k> player] chan result {
+  player.begin@marlon
+  player.case {
+    .leave => {
+      result(state)
+      result <> player
+    }
+    .revealDialect => {
+      MenuFrom(Rules.DialectRevealable(state), player).case {
+        .left player => {
+          player.loop@marlon
+        }
+        .chosen(index) player => {
+          let (dialects, _, _)! = State.Fields(state).generator
+          let (drawn) (state) player = Roll(state, Util.NonEmpty(dialects, .bird!), player)
+          let state = Rules.RevealDialect(state, index, drawn)->Util.OrElse(state)
+          player.loop@marlon
+        }
+      }
+    }
+    .revealIngredients => {
+      MenuFrom(Rules.IngredientsRevealable(state), player).case {
+        .left player => {
+          player.loop@marlon
+        }
+        .chosen(index) player => {
+          let (_, pairs, amounts)! = State.Fields(state).generator
+          let (pair) (state) player = Roll(state, Util.NonEmpty(pairs, (.honey!, .waterlily!)!), player)
+          let (first) (state) player = Roll(state, Util.NonEmpty(amounts, 1), player)
+          let remaining = Util.TakeAt(amounts, first)->Option.Map(box [(_) rest] rest)->Util.OrElse(.end!)
+          let (second) (state) player = Roll(state, Util.NonEmpty(remaining, 1), player)
+          let state = Rules.RevealIngredients(state, index, pair, first, second)->Util.OrElse(state)
+          player.loop@marlon
+        }
+      }
+    }
+    .give => {
+      MenuFrom(Rules.Contributable(state), player).case {
+        .left player => {
+          player.loop@marlon
+        }
+        .chosen(index) player => {
+          let (state) player = GiveSession(state, index, player)
+          player.loop@marlon
+        }
+      }
+    }
+  }
+}
+
+dec RecipeAt : [State, Nat] Recipes.Recipe
+def RecipeAt = [state, index] Util.At(State.Fields(state).recipes, index, .unknown (0, 0)!)
+
+dec GiveSession : [State, Nat, <k> dual Give<k>] (State) dual k
+def GiveSession = [state, index, <k> player] chan result {
+  let inventory = Character.InventoryOf(State.Fields(state).character)
+  let needs: List<Types.Resource> = RecipeAt(state, index).case {
+    .collecting(_, _, required, collected)! => List.Filter(Types.Resources, box [r]
+      Inventory.GetResource(required, r) > Inventory.GetResource(collected, r)),
+    .unknown _ => .end!,
+    .dialect _ => .end!,
+    .finished _ => .end!,
+  }
+  let offered = Inventory.NoResources
+  needs.begin.case {
+    .end! => {
+      let state = Rules.Contribute(state, index, offered)->Util.OrElse(state)
+      player.done(RecipeAt(state, index))
+      result(state)
+      result <> player
+    }
+    .item(resource) => {
+      player.amount(resource)
+      let (amount) player = PickFrom((0) Nat.Range(1, Inventory.GoodsOf(inventory, resource) + 1), player)
+      let offered = Inventory.SetResource(offered, resource, amount)
+      needs.loop
+    }
+  }
+}
+
+// Rolls for a lost page for the village at `pos`, and reveals it there.
+dec RevealPage : [State, Types.Pos, <k> dual Reveal<Pages.LostPage, k>] (State) dual k
+def RevealPage = [state, pos, <k> player] chan result {
+  let wheel = State.Fields(state).wheel
+  let pages = List.FilterMap(Nat.Range(0, Pages.MaxShift + 1), box [shift]
+    Pages.Draw(wheel, shift)->Option.Map(box [(page) _] page))
+  let (shift) (state) player = Roll(state, Util.NonEmpty(pages, (.bird!, .honey!)!), player)
+  let state = Rules.RevealVillagePage(state, pos, shift)->Option.Map(box [(_) s] s)->Util.OrElse(state)
+  result(state)
+  result <> player
+}
+
+dec VillageSession : [State, Types.Pos, <k> dual Village<k>] (State) dual k
+def VillageSession = [state, pos, <k> player] chan result {
+  let village = Rules.VillageAt(state, pos)->Util.OrElse(Pages.EmptyVillage)
+  if Pages.NeedsReveal(village) => {
+    player.revealed
+    let (state) player = RevealPage(state, pos, player)
+    result(state)
+    result <> player
+  }
+  let page = Pages.OnSale(village)->Option.Map(box [(page, _, _)!] page)->Util.OrElse((.bird!, .honey!)!)
+  let state = Rules.BuyVillagePage(state, pos)->Util.OrElse(state)
+  player.bought(page)
+  if Rules.VillageAt(state, pos) is .some village and Pages.NeedsReveal(village) => {
+    player.revealed
+    let (state) player = RevealPage(state, pos, player)
+    result(state)
+    result <> player
+  }
+  player.soldOut
+  result(state)
+  result <> player
+}
+
+dec CaveSession : [State, Types.Pos, <k> dual Cave<k>] (State) dual k
+def CaveSession = [state, cave, <k> player] chan result {
+  let barrels = Util.NonEmpty(Rules.Barrels, Inventory.Empty)
+  let (found) (state) player = Roll(state, barrels, player)
+  let state = Rules.Gain(state, Util.At(Rules.Barrels, found, Inventory.Empty))
+  player.case {
+    .barrel => {
+      let (found) (state) player = Roll(state, barrels, player)
+      let state = Rules.Gain(state, Util.At(Rules.Barrels, found, Inventory.Empty))
+      let (state) player = LeaveCave(state, cave, player)
+      result(state)
+      result <> player
+    }
+    .treasure => {
+      let treasures = Rules.Treasures(State.Fields(state).character)
+      if treasures == .end! => {
+        player.empty
+        let (state) player = LeaveCave(state, cave, player)
+        result(state)
+        result <> player
+      }
+      player.found
+      let (found) (state) player = Roll(state, Util.NonEmpty(treasures, .goldenDie!), player)
+      let state = Rules.FindArtifact(state, Util.At(treasures, found, .goldenDie!))
+      let (state) player = LeaveCave(state, cave, player)
+      result(state)
+      result <> player
+    }
+  }
+}
+
+// Picks the exit, then leaves the cave (three turns inside, one to step out).
+dec LeaveCave : [State, Types.Pos, <k> dual Pick<Types.Pos, k>] (State) dual k
+def LeaveCave = [state, cave, <k> player] chan result {
+  let (exit) player = PickFrom(Util.NonEmpty(Rules.CaveExits(state, cave), State.Fields(state).pos), player)
+  result(Rules.LeaveCave(state, cave, exit)->Util.OrElse(state))
+  result <> player
+}
+
+dec PortalSession : [State, Types.Pos, <k> dual Pick<Types.Pos, k>] (State) dual k
+def PortalSession = [state, portal, <k> player] chan result {
+  let (exit) player = PickFrom(Util.NonEmpty(Rules.PortalExits(state, portal), State.Fields(state).pos), player)
+  result(Rules.MoveTo(state, exit)->Util.OrElse(state))
+  result <> player
+}

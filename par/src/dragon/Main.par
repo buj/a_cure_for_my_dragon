@@ -1,0 +1,33 @@
+// The game as the browser plays it: the game flow (Game.par), with automatic collecting and undo
+// layered on by session transformers (Transformers.par).
+export module Main
+
+import {
+  @core/Bool
+  @core/String
+  @rules/dragon/State
+  dragon/Game
+  dragon/Transformers
+}
+
+export {
+  type Play = Transformers.UndoGame
+
+  // A new game: give it a seed, set it up, then play.
+  dec NewGame : [String] Game.Setup<Play>
+
+  // Continues a saved game (a state from `.save`).
+  dec Load : [State] Play
+
+  // A game already set up, with every skill and artifact: for tests and trying out the UI.
+  dec Sandbox : [String] Play
+}
+
+def NewGame = [seed] chan player {
+  let (state) player = Game.SetUp(seed, player)
+  player <> Load(state)
+}
+
+def Load = [state] Transformers.Undoable(state, .true!)
+
+def Sandbox = [seed] Load(Game.SandboxState(seed))

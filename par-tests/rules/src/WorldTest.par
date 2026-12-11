@@ -1,0 +1,62 @@
+module WorldTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @rules/dragon/Types
+  @rules/dragon/World
+}
+
+// Expected values come from an independent port of the TypeScript board and BFS.
+
+dec PlainsOnly : box [World.Cell] Bool
+def PlainsOnly = box [cell] World.TerrainOf(cell) == .plains! and World.IsFree(cell)
+
+dec AnyLand : box [World.Cell] Bool
+def AnyLand = box [cell] World.TerrainOf(cell) != .void! and World.IsFree(cell)
+
+def TestBoard: [Test] ! = [test] do {
+  let world = World.Default
+  test.check("217 hexes", List.Length(world) == 217)
+
+  let starts = World.Positions(world, box [(_, _, start)!] start == .candidate!)
+  let expectedStarts: List<Types.Pos> = *((-5, 0)!, (-3, 13)!, (8, 11)!)
+  test.check("three starting hexes", List.Sort(starts) == expectedStarts)
+
+  let caves = World.Positions(world, box [(_, object, _)!] object == .some .cave!)
+  let expectedCaves: List<Types.Pos> = *((-1, 5)!, (0, 11)!)
+  test.check("two caves", List.Sort(caves) == expectedCaves)
+
+  test.check("cave is in a mountain", World.Get(world, (0, 11)!) is .some(terrain, _, _)! and terrain == .mountain!)
+  test.check("off the board", World.Get(world, (100, 0)!) == .none!)
+} in !
+
+def TestReachability: [Test] ! = [test] do {
+  let world = World.Default
+  let expected1: List<Types.Pos> = *(
+    (-7, 0)!, (-6, 0)!, (-6, 1)!, (-5, 0)!, (-5, 1)!, (-5, 2)!, (-4, 0)!, (-4, 1)!, (-4, 2)!, (-3, 0)!, (-3, 1)!,
+  )
+  test.check("2 steps over plains", List.Sort(World.Destinations(world, (-5, 0)!, 2, PlainsOnly)) == expected1)
+
+  let expected2: List<Types.Pos> = *(
+    (5, 9)!, (5, 10)!, (5, 11)!, (6, 8)!, (6, 10)!, (6, 11)!, (6, 12)!, (7, 8)!, (7, 9)!, (7, 10)!,
+    (7, 11)!, (7, 12)!, (7, 13)!, (8, 9)!, (8, 10)!, (8, 11)!, (8, 12)!, (8, 13)!, (8, 14)!,
+  )
+  test.check("3 steps over any land", List.Sort(World.Destinations(world, (8, 11)!, 3, AnyLand)) == expected2)
+
+  let expected3: List<Types.Pos> = *((-4, 12)!, (-3, 12)!, (-3, 13)!, (-2, 13)!, (-2, 14)!)
+  test.check("1 step", List.Sort(World.Destinations(world, (-3, 13)!, 1, PlainsOnly)) == expected3)
+
+  // A visited hex can be walked through but not ended on.
+  let visited = World.Set(world, (-4, 0)!, (.plains!, .some .visited 1, .no!)!)
+  let walkThrough: box [World.Cell] Bool = box [(_, object, _)!] if {
+    object is .some o and o is .visited _ => .true!,
+    else => object == .none!,
+  }
+  let destinations = World.Destinations(visited, (-5, 0)!, 2, walkThrough)
+  test.check("can't end on a visited hex", not List.Contains(destinations, (-4, 0)!))
+  test.check("can pass through it", List.Contains(destinations, (-3, 0)!))
+} in !
