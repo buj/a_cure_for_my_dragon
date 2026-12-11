@@ -70,15 +70,19 @@ export {
     },
   }
 
-  // What the player sees. Ask for any field, as often as you like.
+  // What the player sees (everything but the random generator). Ask for any field, as often as you like.
   type View = box choice {
     .turn => Nat,
     .pos => Types.Pos,
     .world => World,
     .character => Character,
+    // How many rubies, and of each good, the character can carry.
+    .capacity => Nat,
     .recipes => List<Recipes.Recipe>,
     .wheel => Pages.Wheel,
     .lastCave => Option<Types.Pos>,
+    // What recipe details are still to be drawn. Public: the paper sheet crosses them out as used.
+    .generator => Recipes.Generator,
   }
 
   // ---- The game ----
@@ -191,6 +195,10 @@ export {
   // Continues a game from a saved state.
   dec Resume : [State] Game
 
+  // A game already set up, with every skill and artifact and plenty of goods and pages: for tests and
+  // for trying out the UI. Normal play never uses it.
+  dec Sandbox : [String] Game
+
   // The actions offered in a state.
   dec Actions : [State] List<Action>
 }
@@ -280,9 +288,11 @@ def ViewOf = [state] let fields = State.Fields(state) in box case {
   .pos => fields.pos,
   .world => fields.world,
   .character => fields.character,
+  .capacity => Character.Capacity(fields.character),
   .recipes => fields.recipes,
   .wheel => fields.wheel,
   .lastCave => fields.lastCave,
+  .generator => fields.generator,
 }
 
 def Actions = [state] do {
@@ -313,6 +323,15 @@ def ActionAt = [state, pos, terrain, object] let character = State.Fields(state)
     .visited _ => .none!,
   },
 }
+
+def Sandbox = [seed] do {
+  let state = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed(seed))
+  let fields = State.Fields(state)
+  let character = List.ForEach(fields.character, *(.heftyPockets!, .negotiation!, .woodlandExplorer!, .swiftBoots!, .spelunking!, .mountaineering!), box [c, s] Character.WithSkill(c, s))
+  let character = List.ForEach(character, *(.leatherBackpack!, .portalStone!, .goldenDie!), box [c, a] Character.WithArtifact(c, a))
+  // Rubies and goods up to the capacity of 4; per dialect, one raw and two translated pages.
+  let character = Character.Gain(character, (4, (4, 4, 4)!, (1, 1, 1, 1)!, (2, 2, 2, 2)!)!)
+} in Resume(fields.setCharacter(character).state)
 
 // ---- Building blocks ----
 

@@ -186,6 +186,12 @@ impl ParHandle {
         Ok(())
     }
 
+    /// A second handle to a shared value (a `box`, or plain data), e.g. to ask a record object for
+    /// several fields: each question needs its own copy.
+    pub fn duplicate(&self) -> Result<ParHandle, JsError> {
+        self.with_mut("duplicate", |h| ParHandle::new(h.duplicate()))
+    }
+
     /// Unit `!` received at the end of a protocol. Consumes the handle.
     pub fn end(&self) -> Result<(), JsError> {
         self.take("end", State::Consumed)?.continue_();
