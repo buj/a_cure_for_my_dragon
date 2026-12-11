@@ -358,6 +358,29 @@ stays hidden.
   - check the inventory widget, and that no console errors appear.
 - Report the size and latency numbers.
 
+## Phase 4 as built: session transformers
+- **Base game:**
+  - `Game` gains `.save => (State) self` at the turn.
+  - The `View` lists the turn's `.actions`, so the UI can show them before committing to `.act` (undo stays possible).
+  - `Setup<k>` and `Game.SetUp` are generic in what follows the setup.
+- **`Relay.par`:** one relay per sub-protocol (`Pick`, `Menu`, `Reveal`, `Outcome`, `Market`, `Merchant`, `Sage`, `Marlon`,
+  `Give`, `Village`, `Cave`), each `[inner X<k1>, dual X<k2>] (k1) dual k2`, total.
+- **`Transformers.par`:**
+  - `AutoCollect : [Bool, Game] AutoGame` adds `.autoCollect(Bool)`.
+  - `Undoable : [State, Bool] UndoGame` wraps AutoCollect.
+    - It snapshots before each player action, and adds `.undo` at turns and at both endings.
+    - It restarts the inner game from a snapshot, since a session can't be rewound.
+- **`Main.par`:** `NewGame`, `Load` (from a saved `State`), `Sandbox`.
+- **The UI:**
+  - undo button and Ctrl+Z, and an autocollect checkbox;
+  - a save to localStorage after every action (`{ state, log }`), resumed on reload;
+  - the driver's log is cut back on undo, through checkpoints.
+- **Tests:**
+  - `par-tests/game/TransformersTest` (5 tests);
+  - TS: undo plus a save/load round trip, and a random player that also undoes, saves/loads and toggles;
+  - e2e: undo and reload.
+  - `par-tests/game` peaks at ~11.8 GB: split it if the game package grows further.
+
 ## Phases
 0. **Spike**: pin a rev; build a toy session (`Pick` + `Reveal` + one `data` record) → `par compile` → `host`
    via wasm-pack → a blank Vite page that drives it through `JsHandle`. Confirm the syntax points

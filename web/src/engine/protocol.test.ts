@@ -5,6 +5,7 @@ import type { Action } from "./data";
 import { Position } from "./model";
 import { loadProgramSync, type ParProgram } from "./par";
 import {
+  load,
   newGame,
   sandbox,
   type Game,
@@ -74,6 +75,50 @@ describe("a scripted session", () => {
     expect(after.pos).toEqual({ x: -4, y: 1 });
     expect(after.world.get({ x: -4, y: 1 })?.object).toEqual({ type: "PreviouslyVisited", data: { turnNumber: 1 } });
     if (next.kind === "turn") next.turn.quit();
+  });
+});
+
+describe("undo, saving and loading", () => {
+  it("undoes a move, and a saved game loads where it was", async () => {
+    const { setup } = await newGame(program, "undo");
+    const [, b] = await (await setup.open()).choose(at(-5, 0));
+    const [, l] = await (await b.open()).choose(at(0, 5));
+    const [, f] = await (await l.open()).choose(at(4, 8));
+    const [, game] = await (await f.open()).choose(at(-8, 3));
+
+    const move = async (g: Game, x: number, y: number): Promise<Game> => {
+      const step = await g.next();
+      await step.view.read();
+      if (step.kind !== "turn") throw new Error("expected a turn");
+      const [, outcome] = await (await step.turn.act().open()).choose(
+        (a) => a.kind === "move" && Position.equal(a.pos, { x, y })
+      );
+      const h = await outcome.next();
+      if (h.kind !== "moved") throw new Error("expected a move");
+      return h.rest;
+    };
+    const turnOf = async (g: Game) => {
+      const step = await g.next();
+      if (step.kind !== "turn") throw new Error("expected a turn");
+      return { view: await step.view.read(), turn: step.turn };
+    };
+
+    const moved = await turnOf(await move(game, -4, 1));
+    expect(moved.view.turn).toBe(1);
+    const undone = await turnOf(moved.turn.undo());
+    expect(undone.view.turn).toBe(0);
+    expect(undone.view.pos).toEqual({ x: -5, y: 0 });
+    expect(undone.view.world.get({ x: -4, y: 1 })?.object).toBeUndefined();
+
+    // Save after a move; the save goes through JSON, as it does in localStorage.
+    const again = await turnOf(await move((undone.turn.autoCollect(true)), -4, 1));
+    const [saved, rest] = await again.turn.save();
+    const loaded = await turnOf(load(program, JSON.parse(JSON.stringify(saved))));
+    expect(loaded.view.turn).toBe(1);
+    expect(loaded.view.pos).toEqual({ x: -4, y: 1 });
+    expect(loaded.view.world.get({ x: -4, y: 1 })?.object).toEqual({ type: "PreviouslyVisited", data: { turnNumber: 1 } });
+    loaded.turn.quit();
+    (await turnOf(rest)).turn.quit();
   });
 });
 
@@ -240,7 +285,41 @@ class RandomPlayer {
     for (let i = 0; i < steps; i++) {
       const step = await game.next();
       await step.view.read();
-      if (step.kind !== "turn") return step.kind;
+      if (step.kind !== "turn") {
+        // An ending can be undone; sometimes do, to play on.
+        if (this.rnd() < 0.5) {
+          step.ending.quit();
+          return step.kind;
+        }
+        this.note("undoneEnding");
+        game = step.ending.undo();
+        continue;
+      }
+      const r = this.rnd();
+      if (r < 0.05) {
+        this.note("undo");
+        game = step.turn.undo();
+        continue;
+      }
+      if (r < 0.08) {
+        this.note("save");
+        const [saved, rest] = await step.turn.save();
+        // Half the time, carry on from the saved game instead, loaded afresh.
+        if (this.rnd() < 0.5) {
+          game = rest;
+        } else {
+          const next = await rest.next();
+          if (next.kind === "turn") next.turn.quit();
+          else next.ending.quit();
+          game = load(program, JSON.parse(JSON.stringify(saved)));
+        }
+        continue;
+      }
+      if (r < 0.1) {
+        this.note("autoCollect");
+        game = step.turn.autoCollect(this.rnd() < 0.5);
+        continue;
+      }
       const open = await step.turn.act().open();
       const interactions = open.options.filter((a: Action) => a.kind !== "move");
       const pool = interactions.length > 0 && this.rnd() < 0.6 ? interactions : open.options;
@@ -251,6 +330,7 @@ class RandomPlayer {
     }
     const step = await game.next();
     if (step.kind === "turn") step.turn.quit();
+    else step.ending.quit();
     return "playing";
   }
 }
@@ -271,6 +351,7 @@ describe("a random player", () => {
     for (const kind of [
       "moved", "collected", "built", "market", "traded", "merchant", "swapped", "sage", "translated",
       "marlon", "dialect", "village", "boughtPage", "cave", "emptyChest", "portal", "goldenDie",
+      "undo", "save", "autoCollect",
     ]) {
       expect(seen.get(kind) ?? 0, kind).toBeGreaterThan(0);
     }

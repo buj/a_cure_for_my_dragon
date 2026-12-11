@@ -1,7 +1,8 @@
 // End-to-end smoke test against a running build: `npm run build && npx vite preview --port 4173`, then
 // `node e2e/smoke.mjs` (needs Playwright; `NODE_PATH=$(npm root -g)` for a global install).
-// Plays the start of a game: setup on the board, a move, collecting at a lily pond through the panel,
-// another move, and a long press on a village (which reveals its first page).
+// Plays the start of a game: setup on the board, a move (which auto-collects at the lily pond next to
+// it), another move, and a long press on a village (which reveals its first page). Then undoes the
+// village visit, and reloads the page: the saved game carries on where it was.
 import { createRequire } from "node:module";
 
 // `require` honours NODE_PATH, so a global Playwright install works too.
@@ -60,9 +61,7 @@ await press(-4, 1);
 await expectText("Turn 1");
 await page.getByText("turn 1", { exact: true }).waitFor();
 
-// Next to the lily pond: collect through the panel.
-await page.getByRole("button", { name: /collect .* at \(-3, 2\)/ }).click();
-await expectText("Collected");
+// Next to the lily pond: automatic collecting fills up on water lilies.
 await page.locator(".inventory").getByText("🌺: ☐☐").waitFor();
 
 // Two steps to (-3, 0), next to the village at (-2, 0); a long press there visits it.
@@ -70,6 +69,24 @@ await press(-3, 0);
 await expectText("Turn 2");
 await press(-2, 0, 400);
 await expectText("The village has a page for sale");
+
+const villageHas = () => page.evaluate(() => document.querySelectorAll(".villagePage").length);
+if ((await villageHas()) !== 1) throw new Error("the village should show its page");
+
+// Undo the village visit (ctrl + z): the page and its log line are gone again.
+await page.keyboard.press("Control+z");
+await expectText("↩ Undone.");
+await page.waitForFunction(() => document.querySelectorAll(".villagePage").length === 0);
+if ((await page.getByTestId("prompt-panel").innerText()).includes("The village has a page")) {
+  throw new Error("undo should cut the log back");
+}
+
+// Reload: the saved game carries on at turn 2, with its log.
+await page.reload();
+await page.getByText("turn 2", { exact: true }).waitFor({ timeout: 30000 });
+await expectText("Turn 2");
+await expectText('New game, seed "e2e"');
+console.log("undo and reload: ok");
 
 const log = await page.getByTestId("prompt-panel").innerText();
 console.log(log.split("\n").filter(Boolean).slice(-4).join("\n"));

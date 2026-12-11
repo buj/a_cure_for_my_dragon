@@ -83,16 +83,19 @@ export {
     .lastCave => Option<Types.Pos>,
     // What recipe details are still to be drawn. Public: the paper sheet crosses them out as used.
     .generator => Recipes.Generator,
+    // The actions the turn offers, so a player can see them before deciding what to do (`.act`
+    // offers the same ones).
+    .actions => List<Action>,
   }
 
   // ---- The game ----
 
   // A new game: give it a seed (any text), then set it up.
-  type NewGame = [String] Setup
+  type NewGame = [String] Setup<Game>
 
   // The board; then the starting hex (one of the three banners), and the hexes of the beehive,
   // the lily pond and the mushroom farm, in that order.
-  type Setup = (World) Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, Game>>>>
+  type Setup<k> = (World) Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, k>>>>
 
   // One step of the game at a time: the view, then the game is either over, or offers the turn.
   type Game = iterative@turn (View) either {
@@ -102,6 +105,8 @@ export {
     .deadEnd!,
     .turn choice {
       .act => Pick<Action, Outcome<self@turn>>,
+      // The current state: to save the game, or to come back to (undo).
+      .save => (State) self@turn,
       .quit* => !,
     },
   }
@@ -192,12 +197,16 @@ export {
 
   dec NewGame : NewGame
 
+  // Runs the setup on the player's channel; hands back the new game's state and the rest.
+  dec SetUp : [String, <k> dual Setup<k>] (State) dual k
+
   // Continues a game from a saved state.
   dec Resume : [State] Game
 
   // A game already set up, with every skill and artifact and plenty of goods and pages: for tests and
   // for trying out the UI. Normal play never uses it.
   dec Sandbox : [String] Game
+  dec SandboxState : [String] State
 
   // The actions offered in a state.
   dec Actions : [State] List<Action>
@@ -206,13 +215,19 @@ export {
 // ---- The game ----
 
 def NewGame = [seed] chan player {
+  let (state) player = SetUp(seed, player)
+  player <> Resume(state)
+}
+
+def SetUp = [seed, <k> player] chan result {
   let world = World.Default
   player(world)
   let (home) player = PickFrom(Util.NonEmpty(Rules.StartCandidates(world), (0, 0)!), player)
   let (honey) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .honey!), (0, 0)!), player)
   let (waterlily) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .waterlily!), (0, 0)!), player)
   let (mushroom) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .mushroom!), (0, 0)!), player)
-  player <> Resume(Rules.Setup(world, home, honey, waterlily, mushroom, Rng.FromSeed(seed)))
+  result(Rules.Setup(world, home, honey, waterlily, mushroom, Rng.FromSeed(seed)))
+  result <> player
 }
 
 def Resume = [state] chan player {
@@ -224,6 +239,10 @@ def Resume = [state] chan player {
   player.turn
   player.case {
     .quit* => { player! }
+    .save => {
+      player(state)
+      player.loop@turn
+    }
     .act => {
       let (action) player = PickFrom(Util.NonEmpty(actions, .move State.Fields(state).pos), player)
       action.case {
@@ -293,6 +312,7 @@ def ViewOf = [state] let fields = State.Fields(state) in box case {
   .wheel => fields.wheel,
   .lastCave => fields.lastCave,
   .generator => fields.generator,
+  .actions => Actions(state),
 }
 
 def Actions = [state] do {
@@ -324,14 +344,16 @@ def ActionAt = [state, pos, terrain, object] let character = State.Fields(state)
   },
 }
 
-def Sandbox = [seed] do {
+def Sandbox = [seed] Resume(SandboxState(seed))
+
+def SandboxState = [seed] do {
   let state = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed(seed))
   let fields = State.Fields(state)
   let character = List.ForEach(fields.character, *(.heftyPockets!, .negotiation!, .woodlandExplorer!, .swiftBoots!, .spelunking!, .mountaineering!), box [c, s] Character.WithSkill(c, s))
   let character = List.ForEach(character, *(.leatherBackpack!, .portalStone!, .goldenDie!), box [c, a] Character.WithArtifact(c, a))
   // Rubies and goods up to the capacity of 4; per dialect, one raw and two translated pages.
   let character = Character.Gain(character, (4, (4, 4, 4)!, (1, 1, 1, 1)!, (2, 2, 2, 2)!)!)
-} in Resume(fields.setCharacter(character).state)
+} in fields.setCharacter(character).state
 
 // ---- Building blocks ----
 

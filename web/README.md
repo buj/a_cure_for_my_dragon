@@ -11,7 +11,10 @@ A Vite + React app that runs the Par game (`../par`) in the browser, through the
   - `driver.ts` walks the protocol and asks the player whenever the protocol needs an answer;
   - `useGame.ts` turns that into React state;
   - `Board.tsx` and `widgets.tsx` come from the old UI (`../src/ui`);
-  - on a turn, click a hex to move there, or long-press a hex next to you to interact with it.
+  - on a turn, click a hex to move there, or long-press a hex next to you to interact with it;
+  - undo (button or ctrl + z) and automatic collecting come from the Par game's transformers;
+  - after every action the game is saved in localStorage (the state the game hands over, and the
+    log), and a reload carries on from there.
 
 There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game.
 
@@ -30,6 +33,7 @@ npm test
 ```
 This runs, in Node:
 - a scripted session;
+- undo, and saving and loading (through JSON, as in localStorage);
 - a random player that plays several games (half from `Game.Sandbox`, which has every skill and
   artifact) through every part of the protocol.
 
