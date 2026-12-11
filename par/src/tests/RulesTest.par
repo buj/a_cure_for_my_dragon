@@ -195,3 +195,31 @@ def TestRng: [Test] ! = [test] do {
   test.check("in range", a < 6 and b < 6 and c < 6)
   test.check("varies", a != b or b != c)
 } in !
+
+// Marks every free hex as visited, except those next to `spared`.
+dec VisitAllBut : [State, Types.Pos] State
+def VisitAllBut = [state, spared] State.WithWorld(state, List.Map(State.WorldOf(state), box [(p, (t, o, s)!)!] if {
+  o == .none! and not Types.AreAdjacent(p, spared) => (p, (t, .some .visited 1, s)!)!,
+  else => (p, (t, o, s)!)!,
+}))
+
+def TestDeadEnd: [Test] ! = [test] do {
+  test.check("a new game isn't a dead end", not Rules.DeadEnd(NewGame))
+
+  // Stand at (0, 1), next to the portal at (0, 0); keep free hexes only around the portal at (8, 16).
+  let boxedIn = NewGame->State.WithPos((0, 1)!)->VisitAllBut((8, 16)!)
+  test.check("nowhere to move", Rules.Destinations(boxedIn) == .end!)
+  test.check("boxed in: dead end", Rules.DeadEnd(boxedIn))
+
+  let withStone = Rules.FindArtifact(boxedIn, .portalStone!)
+  test.check("a usable portal gets you out", not Rules.DeadEnd(withStone))
+  test.check("...but not when nothing is free beyond it", Rules.DeadEnd(VisitAllBut(withStone, (100, 100)!)))
+} in !
+
+def TestEnoughPagesForEveryVillage: [Test] ! = [test] do {
+  // 8 villages × 2 pages = the 16 pages on the wheel, so a village never finds the wheel empty.
+  let villages = World.Positions(World.Default, box [(_, object, _)!] object == .some .village Pages.EmptyVillage)
+  let (pages, _)! = Pages.InitialWheel
+  test.check("8 villages", List.Length(villages) == 8)
+  test.check("2 pages per village", 2 * List.Length(villages) == List.Length(pages))
+} in !

@@ -27,3 +27,11 @@ par check && par test
 par compile
 ```
 The `par` CLI must be built from the rev pinned in `../host/Cargo.toml`.
+
+## Checked against the official rules
+The port follows the TypeScript version, which was checked against the rules PDF (see
+"Rules check" in `../docs/par-rewrite-plan.md`). Differences from the TypeScript version:
+- **Dead end** (from the rules): `Rules.DeadEnd` is true when nothing can take the player anywhere
+  (no hex to move to, no usable portal, no enterable cave next to them); the game session will end
+  the game there. The 80-turn limit is a score to beat, not a loss.
+- Still to confirm against the game sheet: the cave barrel outcomes, and the page cap per dialect.

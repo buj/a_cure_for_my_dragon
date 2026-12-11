@@ -146,6 +146,38 @@ Undo only goes back to turn boundaries, which is today's behaviour anyway.
 Replaying a log of answers was the alternative: small saves, any step can be reproduced, good for bug reports. It's slower
 (replays the whole game on each undo) and more code. Not needed.
 
+## Rules check (against the official rules PDF, after Phase 1)
+- **The one deliberate change can't happen.** Buying a first page "when the wheel is empty" is unreachable: the board
+  has 8 villages × 2 pages = 16 = the wheel's size, and a village draws at most 2. No behaviour change is needed.
+  Add a test asserting that invariant (count villages on `World.Default` × 2 == wheel size), and drop the
+  "deliberate change" wording.
+- **Confirmed to match the rules:**
+  - The board counts (4 mountains, 4 lakes, 12 free forest hexes, 3 starts).
+  - Movement limits, and building only on unvisited hexes.
+  - The market trades, page prices of 1 then 2, the second page revealed right after buying the first, and
+    lost-page rolling (count from the next available page, wrap around).
+  - Sages (translate for 1 ruby, at most one skill for 1 more ruby per page), Marlon's 1/2/3-ruby dialect
+    reveals in any order, and ingredient pairs and amounts drawn without replacement.
+  - Caves: 4 turns, alternating caves, the treasure is an artifact not yet owned.
+  - Portals cost 1 turn; you start with 2 rubies.
+- **Missing rules (inherited from the TS version).** Decided: enforce **only the dead end**. The 80-turn limit stays a score
+  to beat (show the turn count, and mark a win within 80 turns), not a loss.
+  - Dead end: once the player has to leave the current hex and nothing gets them anywhere, they lose:
+    - there are no `Rules.Destinations`,
+    - no usable portal (Portal Stone and `Rules.PortalExits` non-empty),
+    - and no enterable cave next to them (`Rules.CanEnterCave`).
+  - Interactions that don't move the player (collecting, trading, …) don't save them.
+  - Add `Rules.DeadEnd : [State] Bool` to `par/src/dragon/Rules.par`, with tests.
+    1. A state boxed in by visited hexes: dead end.
+    2. The same state, with a portal reachable: not a dead end.
+    3. A fresh game: not a dead end.
+  - Phase 2: the turn loop checks it at the start of each turn, and the `Game` type gets a `.deadEnd!` ending next to `.won!`.
+- **Unverified against the game sheet (not in the PDF): keep the TS behaviour for now.** The user may send the sheet later.
+  - Cave barrels: three outcomes with equal chance.
+  - Pages: a cap of 4 raw + 4 translated per dialect.
+- **Merchant:** the rules let you choose whether to give up a raw or a translated page. We always give a raw one
+  first, which is never worse, so we keep it.
+
 ## Phases
 0. **Spike**: pin a rev; build a toy session (`Pick` + `Reveal` + one `data` record) → `par compile` → `host`
    via wasm-pack → a blank Vite page that drives it through `JsHandle`. Confirm the syntax points

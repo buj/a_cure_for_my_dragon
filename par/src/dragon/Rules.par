@@ -41,6 +41,9 @@ export {
   dec MoveTo : [State, Types.Pos] Option<State>
   // All recipes finished, and the player is back home.
   dec Victory : [State] Bool
+  // The "dead end" rule: the player loses when nothing can take them anywhere: no hex to move to,
+  // no usable portal and no enterable cave next to them. Other interactions don't help.
+  dec DeadEnd : [State] Bool
 
   // ---- Interacting with a neighbouring hex ----
 
@@ -166,6 +169,16 @@ def Victory = [state] if {
     and World.Get(State.WorldOf(state), State.PosOf(state)) is .some(_, _, start)! =>
     start == .chosen!,
   else => .false!,
+}
+
+def DeadEnd = [state] if {
+  List.Length(Destinations(state)) > 0 => .false!,
+  List.Any(Neighbours(state), box [(p, (_, object, _)!)!] if {
+    object == .some .portal! => List.Length(PortalExits(state, p)) > 0,
+    object == .some .cave! => CanEnterCave(state, p),
+    else => .false!,
+  }) => .false!,
+  else => .true!,
 }
 
 // ---- Interacting ----
