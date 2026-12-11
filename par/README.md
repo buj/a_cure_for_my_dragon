@@ -34,4 +34,7 @@ The port follows the TypeScript version, which was checked against the rules PDF
 - **Dead end** (from the rules): `Rules.DeadEnd` is true when nothing can take the player anywhere
   (no hex to move to, no usable portal, no enterable cave next to them); the game session will end
   the game there. The 80-turn limit is a score to beat, not a loss.
-- Still to confirm against the game sheet: the cave barrel outcomes, and the page cap per dialect.
+- **Page cap** (from the game sheet's 4 circles per dialect): at most 4 pages per dialect, raw and
+  translated together. The TypeScript version allowed 4 raw + 4 translated, and village purchases
+  ignored the cap. A page bought into a full dialect is lost, and the merchant only offers dialects
+  with room.

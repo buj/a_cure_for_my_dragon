@@ -41,8 +41,8 @@ export {
   // The page currently for sale, if any.
   dec OnSale : [Village] Option<VillagePage>
 
-  // Buys the page on sale: pays its price, gains a raw page. `.none!` if nothing is on sale
-  // or the price can't be paid.
+  // Buys the page on sale: pays its price, gains a raw page (lost if the dialect is already full,
+  // see `Inventory.MaxPages`). `.none!` if nothing is on sale or the price can't be paid.
   dec Purchase : [Village, Inventory] Option<(Village, Inventory)!>
 }
 
@@ -104,6 +104,6 @@ def Purchase = [village, inventory] OnSale(village).case {
       .none! => .none!,
       .some paid =>
         let bought = Util.ReplaceAt(village, Nat.Max(0, List.Length(village) - 1), ((dialect, good)!, price, .true!)!) in
-        .some (bought, Inventory.Add(paid, Inventory.RawPages(dialect, 1)))!,
+        .some (bought, Inventory.LimitPages(Inventory.Add(paid, Inventory.RawPages(dialect, 1))))!,
     },
 }

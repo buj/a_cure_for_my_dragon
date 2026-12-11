@@ -172,9 +172,13 @@ Replaying a log of answers was the alternative: small saves, any step can be rep
     2. The same state, with a portal reachable: not a dead end.
     3. A fresh game: not a dead end.
   - Phase 2: the turn loop checks it at the start of each turn, and the `Game` type gets a `.deadEnd!` ending next to `.won!`.
-- **Unverified against the game sheet (not in the PDF): keep the TS behaviour for now.** The user may send the sheet later.
-  - Cave barrels: three outcomes with equal chance.
-  - Pages: a cap of 4 raw + 4 translated per dialect.
+- **Checked against the game sheet:**
+  - The cave barrel table matches: 1–2 give 2 rubies, 3–4 give 3 rubies, 5–6 give 1 ruby + one of each good, i.e. three equally likely outcomes.
+  - The wheel order, the ingredient pairs and amounts, the treasure table, and what each sage teaches all match.
+  - **Fixed:** the sheet has 4 page circles per dialect, so a dialect holds at most 4 pages, **raw and translated
+    together**. The TS version allowed 4 + 4, and village purchases weren't capped at all.
+    - `Inventory.LimitPages`/`PageRoom`: overflow drops raw pages; a page bought into a full dialect is lost.
+    - The merchant only offers dialects with room.
 - **Merchant:** the rules let you choose whether to give up a raw or a translated page. We always give a raw one
   first, which is never worse, so we keep it.
 

@@ -39,8 +39,16 @@ export {
   dec Add : [Inventory, Inventory] Inventory
   // `.none!` if any count would go below zero.
   dec Subtract : [Inventory, Inventory] Option<Inventory>
-  // Caps rubies and goods at `capacity`, and pages at 4 per dialect.
+  // Caps rubies and goods at `capacity`, and pages as `LimitPages` does.
   dec Limit : [Inventory, Nat] Inventory
+
+  // The game sheet has 4 circles per dialect: at most 4 pages of a dialect, raw and translated together.
+  dec MaxPages : Nat
+  // Drops pages beyond `MaxPages` per dialect. Only gaining raw pages can overflow (translating keeps
+  // the count), so it's excess raw pages that are dropped.
+  dec LimitPages : [Inventory] Inventory
+  // How many more pages of a dialect fit.
+  dec PageRoom : [Inventory, Types.Dialect] Nat
 
   // How many of a good / raw page / translated page the inventory holds.
   dec GoodsOf : [Inventory, Types.Resource] Nat
@@ -115,12 +123,17 @@ def Subtract = [a, b] if {
   else => .none!,
 }
 
-def Limit = [(rubies, goods, raw, translated)!, capacity] (
-  Nat.Min(rubies, capacity),
-  ZipResources(goods, NoResources, box [x, _] Nat.Min(x, capacity)),
-  ZipDialects(raw, NoPages, box [x, _] Nat.Min(x, 4)),
-  ZipDialects(translated, NoPages, box [x, _] Nat.Min(x, 4)),
-)!
+def Limit = [inventory, capacity]
+  let (rubies, goods, raw, translated)! = LimitPages(inventory) in
+  (Nat.Min(rubies, capacity), ZipResources(goods, NoResources, box [x, _] Nat.Min(x, capacity)), raw, translated)!
+
+def MaxPages = 4
+
+def LimitPages = [(rubies, goods, raw, translated)!]
+  let translated = ZipDialects(translated, NoPages, box [t, _] Nat.Min(t, MaxPages)) in
+  (rubies, goods, ZipDialects(raw, translated, box [r, t] Nat.Min(r, Nat.Max(0, MaxPages - t))), translated)!
+
+def PageRoom = [inventory, d] Nat.Max(0, MaxPages - RawOf(inventory, d) - TranslatedOf(inventory, d))
 
 def GoodsOf = [(_, goods, _, _)!, r] GetResource(goods, r)
 

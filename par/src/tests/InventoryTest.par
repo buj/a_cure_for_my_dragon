@@ -33,6 +33,13 @@ def TestLimit: [Test] ! = [test] do {
   let limited = Inventory.Limit(big, 3)
   test.check("rubies capped", Inventory.RubiesOf(limited) == 3)
   test.check("goods capped", Inventory.GoodsOf(limited, mushroom) == 3)
-  test.check("raw pages capped at 4", Inventory.RawOf(limited, bird) == 4)
+  // The sheet has 4 circles per dialect: raw and translated pages share them.
   test.check("translated pages capped at 4", Inventory.TranslatedOf(limited, bird) == 4)
+  test.check("no room left for raw pages", Inventory.RawOf(limited, bird) == 0)
+
+  let mixed = Inventory.Add(Inventory.RawPages(bird, 3), Inventory.TranslatedPages(bird, 2))
+  test.check("excess raw pages dropped", Inventory.RawOf(Inventory.LimitPages(mixed), bird) == 2)
+  test.check("translated pages kept", Inventory.TranslatedOf(Inventory.LimitPages(mixed), bird) == 2)
+  test.check("room", Inventory.PageRoom(Inventory.RawPages(bird, 1), bird) == 3)
+  test.check("no room", Inventory.PageRoom(mixed, bird) == 0)
 } in !

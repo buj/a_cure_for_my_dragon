@@ -69,7 +69,8 @@ export {
   // The merchant (needs Negotiation) swaps one page for a raw page in another dialect.
   dec CanUseMerchant : [Character] Bool
   dec MerchantTakes : [Character] List<Types.Dialect>
-  dec MerchantGives : [Types.Dialect] List<Types.Dialect>
+  // The dialects the merchant can give for `taken`: any other one the player has room for.
+  dec MerchantGives : [Character, Types.Dialect] List<Types.Dialect>
   dec MerchantTrade : [State, Types.Dialect, Types.Dialect] Option<State>
 
   // Sages translate a raw page for a ruby, then may teach one of their skills for another ruby.
@@ -258,7 +259,8 @@ def CanUseMerchant = [character] Character.HasSkill(character, .negotiation!)
 def MerchantTakes = [character] let inventory = Character.InventoryOf(character) in
   List.Filter(Types.Dialects, box [d] Inventory.RawOf(inventory, d) + Inventory.TranslatedOf(inventory, d) > 0)
 
-def MerchantGives = [taken] List.Filter(*(.bird!, .dragonfly!, .fish!, .mouse!), box [d] d != taken)
+def MerchantGives = [character, taken] let inventory = Character.InventoryOf(character) in
+  List.Filter(*(.bird!, .dragonfly!, .fish!, .mouse!), box [d] d != taken and Inventory.PageRoom(inventory, d) > 0)
 
 def MerchantTrade = [state, taken, given] do {
   let character = State.CharacterOf(state)
@@ -269,7 +271,7 @@ def MerchantTrade = [state, taken, given] do {
     else => Inventory.TranslatedPages(taken, 1),
   }
 } in if {
-  CanUseMerchant(character) and taken != given
+  CanUseMerchant(character) and List.Contains(MerchantGives(character, taken), given)
     and Character.Trade(character, cost, Inventory.RawPages(given, 1)) is .some character =>
     .some State.WithCharacter(state, character),
   else => .none!,

@@ -111,7 +111,9 @@ def TestMarlonSageMerchant: [Test] ! = [test] do {
           test.check("learned Negotiation", Character.HasSkill(character, .negotiation!))
           test.check("one skill left at that sage, but no ruby", Rules.Learnable(character, .withChimney!) == .end!)
           test.check("merchant takes bird pages", Rules.MerchantTakes(character) == *(.bird!))
-          test.check("merchant gives the other three", Rules.MerchantGives(.bird!) == *(.dragonfly!, .fish!, .mouse!))
+          test.check("merchant gives the other three", Rules.MerchantGives(character, .bird!) == *(.dragonfly!, .fish!, .mouse!))
+          let fishFull = Character.Gain(character, Inventory.RawPages(.fish!, 4))
+          test.check("not a dialect that's already full", Rules.MerchantGives(fishFull, .bird!) == *(.dragonfly!, .mouse!))
           if {
             Rules.MerchantTrade(state, .bird!, .fish!) is .some state => {
               let inventory = Character.InventoryOf(State.CharacterOf(state))

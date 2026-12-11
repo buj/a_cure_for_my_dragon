@@ -58,6 +58,9 @@ def TestVillage: [Test] ! = [test] do {
   test.check("no reveal while on sale", Pages.NeedsReveal(village) == .false!)
   test.check("can't buy without honey", Pages.Purchase(village, Inventory.Initial) == .none!)
 
+  let full = Inventory.Add(Inventory.TranslatedPages(mouse, 4), Inventory.Goods(honey, 1))
+  test.check("a full dialect: the bought page is lost", Pages.Purchase(village, full) is .some(_, inv)! and Inventory.RawOf(inv, mouse) == 0)
+
   let rich = Inventory.Add(Inventory.Initial, Inventory.Add(Inventory.Goods(honey, 2), Inventory.Goods(waterlily, 1)))
   if {
     Pages.Purchase(village, rich) is .some(village, inv)! => {
