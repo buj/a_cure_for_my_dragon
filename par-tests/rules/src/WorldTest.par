@@ -6,8 +6,8 @@ import {
   @core/Nat
   @core/Option
   @core/Test
-  @game/dragon/Types
-  @game/dragon/World
+  @rules/dragon/Types
+  @rules/dragon/World
 }
 
 // Expected values come from an independent port of the TypeScript board and BFS.

@@ -5,10 +5,10 @@ import {
   @core/Nat
   @core/Option
   @core/Test
-  @game/dragon/Rng
-  @game/dragon/State
-  @game/dragon/Types
-  @game/dragon/World
+  @rules/dragon/Rng
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/World
 }
 
 def TestFields: [Test] ! = [test] do {

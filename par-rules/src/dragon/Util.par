@@ -16,6 +16,15 @@ export {
 
   // `a ++ b`.
   dec Append : [<a> List<a>, List<a>] List<a>
+
+  // The value, or `fallback` if there's none.
+  dec OrElse : [<a: data> Option<a>, a] a
+
+  // The element at `index`, or `fallback` if out of range.
+  dec At : [<a: data> List<a>, Nat, a] a
+
+  // The list as a non-empty list `(first) rest`; `(fallback) .end!` if it is empty.
+  dec NonEmpty : [<a: data> List<a>, a] (a) List<a>
 }
 
 def TakeAt = [<a: data> list, index]
@@ -32,3 +41,15 @@ def ReplaceAt = [<a: data> list, index, value]
   List.Map(List.Enumerate(list), box [(i) y] if { i == index => value, else => y })
 
 def Append = [<a> a, b] List.Concat(*(a, b))
+
+def OrElse = [<a: data> option, fallback] option.case {
+  .some x => x,
+  .none! => fallback,
+}
+
+def At = [<a: data> list, index, fallback] list->List.Drop(index)->List.First->OrElse(fallback)
+
+def NonEmpty = [<a: data> list, fallback] list.case {
+  .item(first) rest => (first) rest,
+  .end! => (fallback) .end!,
+}

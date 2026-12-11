@@ -1,2 +1,5 @@
 [package]
 name = "dragon"
+
+[dependencies]
+rules = "../par-rules"
