@@ -6,9 +6,9 @@ import {
   @core/Nat
   @core/Option
   @core/Test
-  @game/dragon/Inventory
-  @game/dragon/Recipes
-  @game/dragon/Types
+  @rules/dragon/Inventory
+  @rules/dragon/Recipes
+  @rules/dragon/Types
 }
 
 def TestReveal: [Test] ! = [test] do {

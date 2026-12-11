@@ -1,0 +1,313 @@
+module GameTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @rules/dragon/Character
+  @game/dragon/Game
+  @rules/dragon/Inventory
+  @rules/dragon/Pages
+  @game/dragon/Player
+  @rules/dragon/Recipes
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+}
+
+// Scripted sessions: each test plays through the game protocol as a player would, and checks what
+// the game answers and shows.
+
+// Home at (-5, 0); beehive (0, 5), lily pond (4, 8), mushroom farm (-8, 3).
+dec Base : State
+def Base = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed("test"))
+
+// The base game with the player at `pos`, changed by `change`.
+dec Standing : [Types.Pos, box [Character] Character] State
+def Standing = [pos, change] let f = State.Fields(Base) in f.setPos(pos).setCharacter(change(f.character)).state
+
+dec Unchanged : box [Character] Character
+def Unchanged = box [c] c
+
+// Takes the turn's first action that is `wanted`.
+dec Act : [Game, box [Game.Action] Bool] either { .acted(Game.View) Game.Outcome<Game>, .over(Game.View) Bool }
+def Act = [game, wanted] let (view) game = game in game.case {
+  .won! => .over(view) .true!,
+  .deadEnd! => .over(view) .false!,
+  .turn turn => let (_) outcome = Player.Choose(turn.act, wanted) in .acted(view) outcome,
+}
+
+def TestSetupAndMove: [Test] ! = [test] do {
+  let (world) setup = Game.NewGame("dragon")
+  test.check("the board comes first", world == World.Default)
+  let (home) setup = Player.Choose(setup, box [p] p == (-5, 0)!)
+  let (honey) setup = Player.Choose(setup, box [p] p == (0, 5)!)
+  let (lily) setup = Player.Choose(setup, box [p] p == (4, 8)!)
+  let (farm) game = Player.Choose(setup, box [p] p == (-8, 3)!)
+  test.check("the chosen hexes", home == (-5, 0)! and honey == (0, 5)! and lily == (4, 8)! and farm == (-8, 3)!)
+
+  let (view) game = game
+  test.check("turn 0, at home", view.turn == 0 and view.pos == (-5, 0)!)
+  test.check("the beehive stands", World.Get(view.world, (0, 5)!) == .some (.mountain!, .some .production .honey!, .no!)!)
+  test.check("two rubies", Inventory.RubiesOf(Character.InventoryOf(view.character)) == 2)
+  game.case {
+    .won! => { test.check("not won", .false!) }
+    .deadEnd! => { test.check("not a dead end", .false!) }
+    .turn turn => {
+      let (offered) walk = turn.act
+      test.check("ten hexes to move to, nothing to interact with", List.Length(offered) == 10)
+      test.check("all moves", List.All(offered, box [a] a is .move _))
+      let (_) outcome = Player.Take(offered, walk, box [a] a == .move (-4, 1)!)
+      if {
+        outcome is .moved game => {
+          let (view) game = game
+          test.check("turn 1, moved", view.turn == 1 and view.pos == (-4, 1)!)
+          let ! = Player.Quit((view) game)
+        }
+        else => {
+          test.check("moved", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestMarket: [Test] ! = [test] do {
+  // Next to the market at (-3, 6), with two honey.
+  let game = Game.Resume(Standing((-3, 7)!, box [c] Character.Gain(c, Inventory.Goods(.honey!, 2))))
+  let honeyForMushroom: Rules.Trade = (Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1))!
+  Act(game, box [a] a == .market (-3, 6)!).case {
+    .over(_) _ => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .market market => {
+          let (trades) market = market
+          test.check("honey for mushroom is offered", List.Contains(trades, honeyForMushroom))
+          test.check("only affordable trades", not List.Any(trades, box [(cost, _)!] Inventory.RubiesOf(cost) > 2))
+          // Put the list back in front for `Select`, which receives it itself.
+          Player.Select((trades) market, box [t] t == honeyForMushroom).case {
+            .left game => {
+              test.check("traded", .false!)
+              let ! = Player.Quit(game)
+            }
+            .chosen(_) market => {
+              let (view) game = Player.Leave(market)
+              let inventory = Character.InventoryOf(view.character)
+              test.check("one honey left", Inventory.GoodsOf(inventory, .honey!) == 1)
+              test.check("one mushroom got", Inventory.GoodsOf(inventory, .mushroom!) == 1)
+              let ! = Player.Quit((view) game)
+            }
+          }
+        }
+        else => {
+          test.check("a market", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestGoldenDieReroll: [Test] ! = [test] do {
+  // Next to the village at (-2, 0), with the Golden Die.
+  let game = Game.Resume(Standing((-3, 0)!, box [c] Character.WithArtifact(c, .goldenDie!)))
+  Act(game, box [a] a == .village (-2, 0)!).case {
+    .over(_) _ => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .village village and village is .revealed roll => {
+          roll.case {
+            .shown(_) game => {
+              test.check("the Golden Die offers a reroll", .false!)
+              let ! = Player.Quit(game)
+            }
+            .offer(_) die => {
+              let (page) game = die.reroll
+              let (view) game = game
+              let shown = World.Get(view.world, (-2, 0)!)
+              test.check("the rerolled page is on sale", shown == .some (.plains!, .some .village *((page, 1, .false!)!), .no!)!)
+              let ! = Player.Quit((view) game)
+            }
+          }
+        }
+        else => {
+          test.check("a page revealed", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestCave: [Test] ! = [test] do {
+  // Next to the cave at (0, 11), with Spelunking.
+  let game = Game.Resume(Standing((1, 11)!, box [c] Character.WithSkill(c, .spelunking!)))
+  Act(game, box [a] a == .cave (0, 11)!).case {
+    .over(_) _ => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .cave cave => {
+          let (barrel) path = Player.Keep(cave)
+          test.check("a barrel from the table", List.Contains(Rules.Barrels, barrel))
+          path.treasure.case {
+            .empty exits => {
+              test.check("the chest has an artifact", .false!)
+              let (_) game = Player.Choose(exits, box [_] .true!)
+              let ! = Player.Quit(game)
+            }
+            .found roll => {
+              let (artifact) exits = Player.Keep(roll)
+              let (exit) game = Player.Choose(exits, box [_] .true!)
+              let (view) game = game
+              test.check("four turns in the cave", view.turn == 4)
+              test.check("came out at the exit", view.pos == exit)
+              test.check("remembers the cave", view.lastCave == .some (0, 11)!)
+              test.check("found the artifact", Character.HasArtifact(view.character, artifact))
+              let ! = Player.Quit((view) game)
+            }
+          }
+        }
+        else => {
+          test.check("a cave", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestMarlonRevealsADialect: [Test] ! = [test] do {
+  // Next to Marlon at (0, 8), with the starting two rubies.
+  let game = Game.Resume(Standing((1, 8)!, Unchanged))
+  Act(game, box [a] a == .marlon (0, 8)!).case {
+    .over(_) _ => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          let (recipes) menu = marlon.revealDialect
+          test.check("recipes 0 and 1 are affordable", recipes == *(0, 1))
+          Player.Select((recipes) menu, box [i] i == 1).case {
+            .left marlon => {
+              test.check("chose recipe 1", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) roll => {
+              let (dialect) marlon = Player.Keep(roll)
+              let (view) game = marlon.leave
+              test.check("recipe 1 knows its dialect", Util.At(view.recipes, 1, .unknown (0, 0)!) == .dialect (dialect, 3)!)
+              test.check("paid two rubies", Inventory.RubiesOf(Character.InventoryOf(view.character)) == 0)
+              let ! = Player.Quit((view) game)
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestGiveIngredients: [Test] ! = [test] do {
+  // Next to Marlon, with recipe 0 needing 2 mushrooms and 1 waterlily, and holding them.
+  let fish: Types.Dialect = .fish!
+  let state = Standing((1, 8)!, box [c] Character.Gain(c, Inventory.Add(Inventory.Goods(.mushroom!, 2), Inventory.Goods(.waterlily!, 1))))
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (0, 2, 1)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let game = Game.Resume(State.Fields(state).setRecipes(recipes).state)
+  Act(game, box [a] a == .marlon (0, 8)!).case {
+    .over(_) _ => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.give, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 takes ingredients", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(resource) amounts => {
+                  let wanted = if { resource == .mushroom! => 2, else => 1 }
+                  let (_) give = Player.Choose(amounts, box [n] n == wanted)
+                  give.loop
+                }
+                .done(recipe) marlon => {
+                  test.check("the recipe is finished", recipe == .finished (fish, 4, (0, 2, 1)!)!)
+                  let (view) game = marlon.leave
+                  let inventory = Character.InventoryOf(view.character)
+                  test.check("the goods are given", Inventory.GoodsOf(inventory, .mushroom!) == 0 and Inventory.GoodsOf(inventory, .waterlily!) == 0)
+                  let ! = Player.Quit((view) game)
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestWin: [Test] ! = [test] do {
+  // All potions made, one step from home.
+  let fish: Types.Dialect = .fish!
+  let done: List<Recipes.Recipe> = *(
+    .finished (fish, 4, (1, 1, 0)!)!,
+    .finished (fish, 3, (1, 1, 0)!)!,
+    .finished (fish, 2, (1, 1, 0)!)!,
+  )
+  let game = Game.Resume(State.Fields(Standing((-4, 1)!, Unchanged)).setRecipes(done).state)
+  Act(game, box [a] a == .move (-5, 0)!).case {
+    .over(_) _ => { test.check("not over before going home", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .moved game => {
+          let (view) game = game
+          test.check("home", view.pos == (-5, 0)!)
+          game.case {
+            .won! => {}
+            .deadEnd! => { test.check("won", .false!) }
+            .turn turn => {
+              test.check("won", .false!)
+              turn.quit
+            }
+          }
+        }
+        else => {
+          test.check("moved home", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestDeadEnd: [Test] ! = [test] do {
+  // At (0, 1) with every free hex around visited.
+  let state = Standing((0, 1)!, Unchanged)
+  let fields = State.Fields(state)
+  let state = fields.setWorld(List.Map(fields.world, box [(p, (t, o, s)!)!] if {
+    o == .none! => (p, (t, .some .visited 1, s)!)!,
+    else => (p, (t, o, s)!)!,
+  })).state
+  let (view) game = Game.Resume(state)
+  test.check("still at (0, 1)", view.pos == (0, 1)!)
+  game.case {
+    .deadEnd! => {}
+    .won! => { test.check("a dead end", .false!) }
+    .turn turn => {
+      test.check("a dead end", .false!)
+      turn.quit
+    }
+  }
+} in !

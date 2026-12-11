@@ -196,13 +196,127 @@ Replaying a log of answers was the alternative: small saves, any step can be rep
 - **Merchant:** the rules let you choose whether to give up a raw or a translated page. We always give a raw one
   first, which is never worse, so we keep it.
 
+## Phase 2 design: the game flow as a session type (`par/src/dragon/Game.par`)
+
+**Context.** Phase 1 gave the vocabulary (`Rules`, `State`). The interaction between game and player is still
+unwritten: `src/protocol.ts` plus the untyped `IPlayer` calls in `src/game.ts`. Phase 2 writes it as the `Game`
+session type: the formal definition of the game flow.
+
+**Lessons from the spikes:**
+- Every `iterative` `self` must sit under a `choice`. That rules out a `Walk` with an unguarded `.end`.
+- `loop@turn` can't be passed to another definition as a closure: the totality checker rejects it.
+  The user chose **full totality over modularity**.
+
+### Protocol (types; syntax confirmed as we go)
+```par
+type NewGame = [String] Setup                       // the seed
+type Setup = (World) Pick<Pos,                      // start: one of the 3 banner hexes
+             Pick<Pos, Pick<Pos, Pick<Pos, Game>>>> // beehive, lily pond, mushroom farm sites
+
+// Choose one element of a non-empty runtime list: all of it for display, then the elements one at a
+// time, cycling; the player takes the one it wants. Only offered elements can be taken, and no `.end`
+// branch is needed.
+type Pick<a, k> = (List<a>) iterative@pick (a) choice { .take => k, .skip => self@pick }
+
+// Every die roll. With the Golden Die (and more than one possible result) the player may reroll
+// once and must keep the second result.
+type Reveal<a, k> = either { .shown(a) k, .offer(a) choice { .keep => k, .reroll => (a) k } }
+
+type Game = iterative@turn (View) either {
+  .won!,                                            // all potions made, back home
+  .deadEnd!,                                        // the rules' dead end (Rules.DeadEnd)
+  .turn choice {
+    .act => Pick<Action, Outcome<self@turn>>,       // Action = either { .move Pos, .interact Pos }
+    .quit* => !,                                    // the transformers add .undo here later
+  },
+}
+
+// The game's typed answer, naming what the chosen action turned out to be.
+type Outcome<k> = either {
+  .moved k, .collected(Resource, Nat)! k, .built(Resource) k,
+  .market Market<k>, .merchant Merchant<k>, .sage Sage<k>, .marlon Marlon<k>,
+  .village Village<k>, .cave Cave<k>, .portal Pick<Pos, k>,
+}
+```
+**Sub-protocols.** They follow one pattern, the **menu**: a `Pick` over a data `either` of options that always
+includes `.leave!`, so the list is never empty. After `.take`, the game replies with a typed `either`.
+- **Market:** options `.trade(cost, gain)` (affordable only); replies `.left k` / `.traded self@market`.
+- **Merchant:** options `.swap(give, get)` (dialects with room only); the same shape.
+- **Sage:** options `.translate Dialect`; reply `.translated Learn<self@sage>`.
+  - `Learn<k> = either { .nothing k, .offer Pick<either{.skip!, .learn Skill}, either{.skipped k, .learned(Skill) k}> }`.
+- **Marlon:** options `.revealDialect Nat` / `.revealIngredients Nat` / `.give Nat`, i.e. recipe indices from
+  `Rules.DialectRevealable` etc. Replies:
+  - `.dialect Reveal<Dialect, self>`;
+  - `.ingredients Reveal<pair, Reveal<Nat, Reveal<Nat, self>>>` (three rolls, each rerollable);
+  - `.give Give<self>`, where `Give<k> = recursive either { .amount(Resource) Pick<Nat, self>, .done(Recipe) k }`.
+- **Village:** `either { .revealed Reveal<LostPage, k>, .bought(LostPage) either { .revealed Reveal<LostPage, k>, .soldOut k } }`.
+  This follows the rules: buying the first page reveals the second.
+- **Cave:** `Reveal<Inventory, choice { .barrel => Reveal<Inventory, Exit>, .treasure => either { .found Reveal<Artifact, Exit>, .empty Exit } }>`,
+  with `Exit = Pick<Pos, k>`. The rules allow the empty treasure path.
+- **Portal:** `Pick<Pos, k>`. Using it costs a turn.
+
+**The view.** `View` is a **record object**, `box choice { .turn, .pos, .world, .character, .recipes, .wheel, .lastCave }`.
+The player can ask it for fields repeatedly. It hides the RNG and the generators.
+
+**Turn loop.**
+- Each iteration sends the `View` and checks `Rules.Victory` (→ `.won!`), then `Rules.DeadEnd` (→ `.deadEnd!`).
+- Otherwise it offers `.turn`. The actions are `Rules.Destinations` as `.move`, plus the neighbours that offer
+  something legal as `.interact`.
+- All computation goes through `Rules`/`State.Fields`, and random draws through `State.Random`.
+- `Resume : [State] Game` starts mid-game. The tests use it, and so will Undoable later.
+
+### Implementation strategy
+1. **Try obligation-passing helpers first**, as in Par's own `List.Copy : [dual List<a>, List<a>] dual List<a>`.
+   - The game is written as `chan player { … }` (`player : dual Game`).
+   - Helpers such as `PickFrom : [(a) List<a>, dual Pick<a, k>] (a) dual k` carry out a sub-protocol on the
+     channel and hand back the rest, with no closures over `loop@turn`.
+   - If the totality checker accepts `player.loop@turn` on a channel returned from a helper, we get modular **and**
+     total code.
+   - Prove it with one interaction (Pick + Market) before writing the rest.
+2. **Otherwise go inline, as the user chose:** one total turn loop with each interaction nested in it.
+   - Factor out all pure computation into `Rules`.
+   - Keep each nested block short, with a comment naming its protocol type.
+
+### As built (Phase 2, part 1)
+- **Obligation-passing worked:** the game is modular and total, with no `unfounded`. Each interaction is a helper
+  `[State, dual Sub<k>] (State) dual k`, and the turn loop calls `player.loop@turn` on the channel it gets back.
+- **Menus have a static `.leave` branch:** `Menu<a, chosen, k>`, which may be empty. The option-element design
+  was dropped: it let the game reply "traded" to "leave" forever, so no total player could be sure to get out.
+  - Market, merchant and sage are single menus.
+  - Marlon is a fixed `choice` of his three services, each with a menu of eligible recipes.
+  - `Pick` (no leaving) stays for setup, actions and exits; its remainder is named `Walk<a, k>`.
+- **Actions name what they do** (`.collect`, `.build`, `.market`, …), and the game's `Outcome` reply mirrors them.
+- **Packages are layered to bound compile memory:** `par-rules/` (rules), `par/` (flow: `Game`, `Player`), and
+  `par-tests/rules`, `par-tests/game`. Each build peaks at ~7–9 GB.
+- **`Player`** has helpers for the player's side: `Choose`/`Take`/`Select`/`Leave`/`Keep`/`Reroll`/`Finish`/`Quit`.
+
+### Drivers and tests
+- **Scripted sessions** in `par-tests/src/GameTest.par`: Par code playing through the protocol on a fixed seed.
+  - A full setup, a move, a market trade, a village reveal and purchase, a sage translation plus skill, a cave
+    visit with exit, a portal trip.
+  - A Golden Die reroll (via `Resume` from a state that owns it).
+  - A win (via `Resume` from a near-finished state) and a dead end.
+  - Each script asserts on the replies and the views it gets back.
+- **`par/src/Console.par`:** a text driver for `par run`, like the Sokoban example. It prints the view and the
+  options, reads a line per answer, and stops when input ends. It's for manual playthroughs.
+
 ## Phases
 0. **Spike**: pin a rev; build a toy session (`Pick` + `Reveal` + one `data` record) → `par compile` → `host`
    via wasm-pack → a blank Vite page that drives it through `JsHandle`. Confirm the syntax points
    (`self@turn` in type arguments, nested iterative labels), `receive_data` on records and lists, wasm size and speed, and
    what happens on a wrong `signal`.
 1. **Rules** in Par + `par test`.
-2. **Game session** + `Console.par` driver (`par run`); also playable in `par playground`.
+2. **Game session** (next): `par/src/dragon/Game.par` is **the formal definition of the game flow**. The `Game`
+   session type covers:
+   - setup choices,
+   - each turn's legal actions,
+   - one sub-protocol per interaction (market, Marlon, sage, merchant, village, cave, portal),
+   - every die roll through `Reveal` (Golden Die keep/reroll),
+   - the endings `.won!` / `.deadEnd!`.
+
+   It is implemented by a game process built on `Rules`, so the compiler holds the game to the protocol, and
+   totality checking guarantees each interaction ends. A `Console.par` driver (`par run`) plays it in a terminal,
+   and scripted sessions in `par-tests/` play it through the protocol. Details: "Phase 2 design" above.
 3. **Host + hand-written TS mirror + React port.**
 4. **Transformers**: AutoCollect, Undoable (+ localStorage save/load), History.
 5. **tsgen** codegen replaces the hand-written mirror; CI deploys to Pages; the TS engine is removed.

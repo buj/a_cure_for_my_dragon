@@ -1,0 +1,99 @@
+// The player's side of the game protocol: choosing from picks and menus by value, and handling
+// die rolls. Used by the console driver and the tests.
+export module Player
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  dragon/Game
+}
+
+export {
+  // Takes the first offered element that is `wanted` (if none is, the first one offered), and tells
+  // which it was.
+  dec Choose : [<a: data, k> Game.Pick<a, k>, box [a] Bool] (a) k
+
+  // The same, after the list of offered elements was received.
+  dec Take : [<a: data> List<a>, <k> Game.Walk<a, k>, box [a] Bool] (a) k
+
+  // Takes the first option that is `wanted`, or leaves the menu if none is.
+  dec Select : [<a: data, c, k> Game.Menu<a, c, k>, box [a] Bool] either { .chosen(a) c, .left k }
+
+  dec Leave : [<a: data, c, k> Game.Menu<a, c, k>] k
+
+  // Keeps the rolled result.
+  dec Keep : [<a, k> Game.Reveal<a, k>] (a) k
+
+  // Rolls again if the Golden Die allows it; gives the final result.
+  dec Reroll : [<a: drop, k> Game.Reveal<a, k>] (a) k
+
+  // Plays out an outcome with plain defaults: leaves menus, keeps rolls, takes the first exit.
+  dec Finish : [<k> Game.Outcome<k>] k
+
+  dec Quit : [Game] !
+}
+
+def Choose = [<a: data, k> pick, wanted] let (all) walk = pick in Take(all, walk, wanted)
+
+def Take = [<a: data> all, <k> walk, wanted] Nat.Repeat(List.Length(all)).begin.case {
+  .end! => let (x) walk = walk in (x) walk.take,
+  .step remaining => let (x) walk = walk in if {
+    wanted(x) => (x) walk.take,
+    else => let walk = walk.skip in remaining.loop,
+  },
+}
+
+def Select = [<a: data, c, k> menu, wanted] do {
+  let (all) menu = menu
+} in Nat.Repeat(List.Length(all)).begin.case {
+  .end! => .left menu.leave,
+  .step remaining => menu.next.case {
+    .item(x) offer => if {
+      wanted(x) => .chosen(x) offer.take,
+      else => let menu = offer.skip in remaining.loop,
+    },
+    .end menu => remaining.loop,
+  },
+}
+
+def Leave = [<a: data, c, k> menu] let (_) menu = menu in menu.leave
+
+def Keep = [<a, k> reveal] reveal.case {
+  .shown(x) k => (x) k,
+  .offer(x) c => (x) c.keep,
+}
+
+def Reroll = [<a: drop, k> reveal] reveal.case {
+  .shown(x) k => (x) k,
+  .offer(_) c => c.reroll,
+}
+
+def Finish = [<k> outcome] outcome.case {
+  .moved k => k,
+  .collected(_) k => k,
+  .built(_) k => k,
+  .market m => Leave(m),
+  .merchant m => Leave(m),
+  .sage m => Leave(m),
+  .marlon m => m.leave,
+  .village v => v.case {
+    .revealed r => let (_) k = Keep(r) in k,
+    .bought(_) next => next.case {
+      .revealed r => let (_) k = Keep(r) in k,
+      .soldOut k => k,
+    },
+  },
+  .cave c =>
+    let (_) path = Keep(c) in
+    let (_) exit = Keep(path.barrel) in
+    let (_) k = Choose(exit, box [_] .true!) in
+    k,
+  .portal p => let (_) k = Choose(p, box [_] .true!) in k,
+}
+
+def Quit = [game] let (_) game = game in game.case {
+  .won! => !,
+  .deadEnd! => !,
+  .turn turn => turn.quit,
+}
