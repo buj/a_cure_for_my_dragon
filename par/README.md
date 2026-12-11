@@ -23,7 +23,8 @@ keeping or rerolling dice, and quitting.
   `.undo` (also after the game ended). An automatic collect is never an undo step of its own.
 
 They forward everything they don't change through `src/dragon/Relay.par`: one relay per sub-protocol,
-which passes it through while what comes after it changes. `src/dragon/Main.par` stacks them: it's what
+which passes it through while what comes after it changes. Relay.par is generated from the protocol
+types by `../tools/protogen`. `src/dragon/Main.par` stacks them: it's what
 the browser plays (`Main.NewGame`, `Main.Load` for a saved state, `Main.Sandbox` for tests).
 
 The rules themselves live in `../par-rules`, imported as `@rules`. `src/Spike.par` is the Phase 0
