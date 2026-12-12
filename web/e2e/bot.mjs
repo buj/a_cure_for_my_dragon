@@ -17,15 +17,20 @@ function check(ok, what) {
   console.log(`${what}: ok`);
 }
 
-const turn = async () => Number((await page.getByText(/^turn \d+$/).textContent()).split(" ")[1]);
+const turn = async () => Number((await page.getByTestId("status").textContent()).split(" ")[1]);
+// New games and the settings are in the game menu, collapsed unless opened.
+async function openMenu() {
+  if (await page.getByTestId("menu").isHidden()) await page.getByText("☰ Game").click();
+}
 const logText = () => page.getByTestId("prompt-panel").textContent();
 
 await page.goto(url);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
+await openMenu();
 await page.locator("#seedInput").fill("bot e2e");
 await page.getByText("Let the bot set up a game").click();
-await page.getByText(/^turn 0$/).waitFor();
+await page.getByTestId("status").getByText('turn 0 · seed "bot e2e"', { exact: true }).waitFor();
 check((await logText()).includes("set up by the bot"), "the bot sets up");
 
 await page.getByText("💡 Hint").click();
@@ -45,9 +50,10 @@ for (let i = 0; i < 5; i++) {
 console.log(`5 bot actions: ${Date.now() - t0} ms`);
 check((await logText()).includes("🤖"), "the bot's actions are logged");
 
+await openMenu();
 await page.locator("#autoplay").check();
 t0 = Date.now();
-await page.waitForFunction(() => /turn (\d+)/.test(document.body.innerText) && Number(/turn (\d+)/.exec(document.body.innerText)[1]) >= 12, null, { timeout: 120_000 });
+await page.waitForFunction(() => Number(document.querySelector("[data-testid=status]").textContent.split(" ")[1]) >= 12, null, { timeout: 120_000 });
 console.log(`autoplay to turn 12: ${Date.now() - t0} ms`);
 await page.locator("#autoplay").uncheck();
 await page.getByText("🤖 Bot: play one action").and(page.locator(":enabled")).waitFor();

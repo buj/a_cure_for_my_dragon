@@ -8,7 +8,9 @@ import type { SavedState } from "../engine/protocol";
 import { play, resume, watch } from "./driver";
 import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
 
-export type Save = { version: 1; state: SavedState; log: string[] };
+// `seed`: the game's seed, shown again in the seed box when the game is carried on (absent in saves
+// from before it was kept).
+export type Save = { version: 1; state: SavedState; log: string[]; seed?: string };
 
 const SAVE_KEY = "a-cure-for-my-dragon/save";
 
@@ -58,6 +60,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     };
     // The log, kept here too so that saves and undo can use it at once.
     let log: string[] = start.kind === "load" ? start.save.log : [];
+    const seed = start.kind === "load" ? start.save.seed : start.seed;
     const marks: number[] = [];
     setUi({ ...empty, log });
     const bridge: Bridge = {
@@ -75,7 +78,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         update((u) => ({ ...u, log }));
       },
       saved: (state) => {
-        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state, log } satisfies Save));
+        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state, log, seed } satisfies Save));
       },
       autoCollect: () => autoCollect.current ?? true,
       hint: (hint) => update((u) => ({ ...u, hint })),

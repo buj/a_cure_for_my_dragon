@@ -39,10 +39,16 @@ async function expectText(text) {
   await page.getByTestId("prompt-panel").getByText(text, { exact: false }).first().waitFor({ timeout: 15000 });
 }
 
+// New games and the settings are in the game menu, collapsed unless opened.
+async function openMenu() {
+  if (await page.getByTestId("menu").isHidden()) await page.getByText("☰ Game").click();
+}
+
 const t0 = Date.now();
 await page.goto(url);
-await page.getByRole("button", { name: "Start game with specified random seed" }).waitFor();
-await page.waitForFunction(() => !document.querySelector("button").disabled, null, { timeout: 30000 });
+await page.getByText("☰ Game").waitFor();
+await openMenu();
+await page.getByRole("button", { name: "Start game with specified random seed" }).and(page.locator(":enabled")).waitFor({ timeout: 30000 });
 console.log(`loaded in ${Date.now() - t0} ms`);
 await page.fill("#seedInput", "e2e");
 await page.getByRole("button", { name: "Start game with specified random seed" }).click();
@@ -59,7 +65,8 @@ await expectText("Turn 0");
 
 await press(-4, 1);
 await expectText("Turn 1");
-await page.getByText("turn 1", { exact: true }).waitFor();
+await page.getByTestId("status").getByText('turn 1 · seed "e2e"', { exact: true }).waitFor();
+if (await page.getByTestId("menu").isVisible()) throw new Error("starting a game should close the menu");
 
 // Next to the lily pond: automatic collecting fills up on water lilies.
 await page.locator(".inventory").getByText("🌺: ☐☐").waitFor();
@@ -73,20 +80,29 @@ await expectText("The village has a page for sale");
 const villageHas = () => page.evaluate(() => document.querySelectorAll(".villagePage").length);
 if ((await villageHas()) !== 1) throw new Error("the village should show its page");
 
+// The log records each question with its answer, each action, and each new turn.
+const logText = () => page.getByTestId("prompt-panel").innerText();
+for (const line of ["❓ Choose your starting point (one of the banners). ➜ (-5, 0)", "— Turn 1 —", "▶ move to (-4, 1)", "— Turn 2 —", "▶ visit the village at (-2, 0)"]) {
+  if (!(await logText()).includes(line)) throw new Error(`the log should have: ${line}`);
+}
+console.log("questions, answers and turns in the log: ok");
+
 // Undo the village visit (ctrl + z): the page and its log line are gone again.
 await page.keyboard.press("Control+z");
 await expectText("↩ Undone.");
 await page.waitForFunction(() => document.querySelectorAll(".villagePage").length === 0);
-if ((await page.getByTestId("prompt-panel").innerText()).includes("The village has a page")) {
+if ((await logText()).includes("The village has a page") || (await logText()).includes("▶ visit the village")) {
   throw new Error("undo should cut the log back");
 }
 
 // Reload: the saved game carries on at turn 2, with its log.
 await page.reload();
-await page.getByText("turn 2", { exact: true }).waitFor({ timeout: 30000 });
+await page.getByTestId("status").getByText('turn 2 · seed "e2e"', { exact: true }).waitFor({ timeout: 30000 });
 await expectText("Turn 2");
 await expectText('New game, seed "e2e"');
-console.log("undo and reload: ok");
+if ((await page.locator("#seedInput").inputValue()) !== "e2e") throw new Error("the seed box should show the game's seed");
+if ((await logText()).split("— Turn 2 —").length !== 2) throw new Error("a reload shouldn't mark the turn again");
+console.log("undo and reload (with the seed in the seed box): ok");
 
 const log = await page.getByTestId("prompt-panel").innerText();
 console.log(log.split("\n").filter(Boolean).slice(-4).join("\n"));

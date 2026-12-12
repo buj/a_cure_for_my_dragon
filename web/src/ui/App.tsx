@@ -16,20 +16,33 @@ export default function App() {
   const [program, setProgram] = React.useState<ParProgram | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
+  const [seedInput, setSeedInput] = React.useState("rng seed");
   React.useEffect(() => {
     loadProgram(pvmUrl).then(
       (p) => {
         setProgram(p);
         // Carry on with the saved game, if there is one.
         const save = readSave();
-        if (save !== null) setStart({ kind: "load", save, n: 0 });
+        if (save !== null) {
+          setStart({ kind: "load", save, n: 0 });
+          // As in the earlier version: the seed box shows the game being carried on.
+          if (save.seed !== undefined) setSeedInput(save.seed);
+          setGameSeed(save.seed);
+        }
       },
       (e: unknown) => setLoadError(String(e))
     );
   }, []);
 
-  const [seedInput, setSeedInput] = React.useState("rng seed");
-  const begin = (seed: string) => setStart((s) => ({ kind: "new", seed, n: (s?.n ?? 0) + 1 }));
+  // The game menu (new games, and the settings), collapsed unless opened.
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  // The seed of the game being played, shown in the status (unknown for games saved before it was kept).
+  const [gameSeed, setGameSeed] = React.useState<string | undefined>(undefined);
+  const begin = (kind: "new" | "bot", seed: string) => {
+    setGameSeed(seed);
+    setMenuOpen(false);
+    setStart((s) => ({ kind, seed, n: (s?.n ?? 0) + 1 }));
+  };
   const autoCollect = React.useRef(true);
   const game = useGame(program, start, autoCollect);
   const { view } = game;
@@ -48,27 +61,53 @@ export default function App() {
   return (
     <div className="app" style={{ display: "flex", flexDirection: "column", height: "95vh" }}>
       <div className="controlPanel">
-        <div>
-          <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
-          <button disabled={program === null} onClick={() => begin(seedInput)}>
-            Start game with specified random seed
+        <div style={{ position: "relative" }}>
+          <button onClick={() => setMenuOpen((open) => !open)} aria-expanded={menuOpen}>
+            ☰ Game {menuOpen ? "▴" : "▾"}
           </button>
-          <button
-            disabled={program === null}
-            onClick={() => {
-              const seed = `${Math.floor(Math.random() * 1_000_000_000)}`;
-              setSeedInput(seed);
-              begin(seed);
-            }}
-          >
-            Start game with random random seed
-          </button>
-          <button
-            disabled={program === null}
-            onClick={() => setStart((s) => ({ kind: "bot", seed: seedInput, n: (s?.n ?? 0) + 1 }))}
-          >
-            Let the bot set up a game
-          </button>
+          {/* Collapsed, the menu stays mounted (hidden), so its inputs keep their state. */}
+          <div className="menu" data-testid="menu" hidden={!menuOpen}>
+            <div>
+              <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
+              <button disabled={program === null} onClick={() => begin("new", seedInput)}>
+                Start game with specified random seed
+              </button>
+            </div>
+            <div>
+              <button
+                disabled={program === null}
+                onClick={() => {
+                  const seed = `${Math.floor(Math.random() * 1_000_000_000)}`;
+                  setSeedInput(seed);
+                  begin("new", seed);
+                }}
+              >
+                Start game with random random seed
+              </button>
+              <button disabled={program === null} onClick={() => begin("bot", seedInput)}>
+                Let the bot set up a game
+              </button>
+            </div>
+            <div>
+              <input
+                id="autoplay"
+                type="checkbox"
+                checked={game.autoplay}
+                disabled={program === null || game.ended !== null}
+                onChange={(e) => game.setAutoplay(e.target.checked)}
+              />
+              <label htmlFor="autoplay">🤖 let the bot play</label>
+            </div>
+            <div>
+              <input
+                id="autocollectGoods"
+                type="checkbox"
+                defaultChecked={true}
+                onChange={(e) => game.setAutoCollect(e.target.checked)}
+              />
+              <label htmlFor="autocollectGoods">autocollect goods</label>
+            </div>
+          </div>
         </div>
         <div>
           <button disabled={!game.atTurn || game.autoplay} onClick={game.askHint}>
@@ -77,51 +116,44 @@ export default function App() {
           <button disabled={!game.atTurn || game.autoplay} onClick={game.botStep}>
             🤖 Bot: play one action
           </button>
-          <input
-            id="autoplay"
-            type="checkbox"
-            checked={game.autoplay}
-            disabled={program === null || game.ended !== null}
-            onChange={(e) => game.setAutoplay(e.target.checked)}
-          />
-          <label htmlFor="autoplay">🤖 let the bot play</label>
-        </div>
-        <div>
           <button disabled={!game.canUndo} onClick={game.undo}>
             Undo (ctrl + z)
           </button>
-          <input
-            id="autocollectGoods"
-            type="checkbox"
-            defaultChecked={true}
-            onChange={(e) => game.setAutoCollect(e.target.checked)}
-          />
-          <label htmlFor="autocollectGoods">autocollect goods</label>
         </div>
-        <div>{program === null ? (loadError ?? "loading the game…") : view ? `turn ${view.turn}` : ""}</div>
+        <div data-testid="status">
+          {program === null
+            ? (loadError ?? "loading the game…")
+            : view
+              ? `turn ${view.turn}${gameSeed !== undefined ? ` · seed "${gameSeed}"` : ""}`
+              : ""}
+        </div>
       </div>
-      <div style={{ display: "flex", overflowY: "clip", flexGrow: 1 }}>
-        <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+      {/* As in the earlier version: this container keeps the row below within the window (a flex item
+          that scrolls can shrink below its content), so a long log scrolls inside its own column. */}
+      <div className="game" style={{ flexGrow: 1, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+        {/* minHeight 0: the row keeps the height it's given, so the log and the side panels scroll in
+            their own columns while the board stays where it is. */}
+        <div style={{ display: "flex", overflowY: "clip", flexGrow: 1, minHeight: 0 }}>
           <PromptPanel log={game.log} ask={game.ask} ended={game.ended} error={game.error} />
-        </div>
-        <Board
-          world={game.world}
-          turn={view?.turn ?? 0}
-          pos={view?.pos ?? null}
-          artifacts={view?.character.artifacts ?? []}
-          lastVisitedCave={view?.lastVisitedCave}
-          ask={game.ask}
-          hint={game.hint && { action: actionPos(game.hint.action), target: game.hint.target }}
-        />
-        <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
-          {view && (
-            <>
-              <RecipesWidget recipes={view.recipes} generator={view.recipeGenerator} />
-              <LostPagesWidget lostPages={view.lostPages} />
-              <InventoryWidget character={view.character} />
-              <SkillsWidget skills={view.character.skills} />
-            </>
-          )}
+          <Board
+            world={game.world}
+            turn={view?.turn ?? 0}
+            pos={view?.pos ?? null}
+            artifacts={view?.character.artifacts ?? []}
+            lastVisitedCave={view?.lastVisitedCave}
+            ask={game.ask}
+            hint={game.hint && { action: actionPos(game.hint.action), target: game.hint.target }}
+          />
+          <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+            {view && (
+              <>
+                <RecipesWidget recipes={view.recipes} generator={view.recipeGenerator} />
+                <LostPagesWidget lostPages={view.lostPages} />
+                <InventoryWidget character={view.character} />
+                <SkillsWidget skills={view.character.skills} />
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

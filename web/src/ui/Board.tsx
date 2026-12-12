@@ -165,9 +165,13 @@ export default function Board(props: {
       ref={svgRef}
       width="100%"
       viewBox="0 0 1052 744"
+      // At the top of its column (not centred in it), right below the control panel.
+      preserveAspectRatio="xMidYMin meet"
       data-testid="board"
       onPointerDown={() => (pressStart.current = Date.now())}
       onPointerUp={onPointerUp}
+      // As in the earlier version: on touch screens a long press can end as a cancel.
+      onPointerCancel={onPointerUp}
       onPointerMove={onPointerMove}
       onPointerLeave={() => setHover(null)}
     >
