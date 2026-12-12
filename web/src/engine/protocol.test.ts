@@ -7,17 +7,21 @@ import { loadProgramSync, type ParProgram } from "./par";
 import {
   load,
   newGame,
+  openMenu,
+  openPick,
+  readView,
   sandbox,
+  step,
   type Game,
-  type Happened,
+  type Give,
   type Market,
   type Marlon,
+  type Menu,
   type Merchant,
-  type OpenMenu,
-  type OpenPick,
+  type Outcome,
+  type Pick,
   type Reveal,
   type Sage,
-  type Give,
 } from "./protocol";
 
 let program: ParProgram;
@@ -36,19 +40,19 @@ describe("a scripted session", () => {
     const { world, setup } = await newGame(program, "dragon");
     expect(world.listHexes()).toHaveLength(217);
 
-    const home = await setup.open();
+    const home = await openPick(setup);
     expect(home.options).toHaveLength(3);
     const [, beehiveSetup] = await home.choose(at(-5, 0));
-    const beehive = await beehiveSetup.open();
+    const beehive = await openPick(beehiveSetup);
     expect(beehive.options).toHaveLength(4);
     const [, lilySetup] = await beehive.choose(at(0, 5));
-    const [, farmSetup] = await (await lilySetup.open()).choose(at(4, 8));
-    const farm = await farmSetup.open();
+    const [, farmSetup] = await (await openPick(lilySetup)).choose(at(4, 8));
+    const farm = await openPick(farmSetup);
     expect(farm.options).toHaveLength(12);
     const [, game] = await farm.choose(at(-8, 3));
 
-    const step = await game.next();
-    const view = await step.view.read();
+    const first = await step(game);
+    const view = await readView(first.view);
     expect(view.turn).toBe(0);
     expect(view.pos).toEqual({ x: -5, y: 0 });
     expect(view.character.inventory.rubies).toBe(2);
@@ -58,9 +62,10 @@ describe("a scripted session", () => {
     expect(view.world.get({ x: -5, y: 0 })?.isStartingPosition).toBe(true);
     expect(view.recipeGenerator.ingredientsRemainingCounts).toEqual([1, 2, 2, 3, 3, 4]);
 
-    if (step.kind !== "turn") throw new Error("expected a turn");
-    const actions = await step.turn.act().open();
+    if (first.kind !== "turn") throw new Error("expected a turn");
+    const actions = await openPick(first.turn.act());
     expect(actions.options).toHaveLength(10);
+    expect(actions.options).toEqual(view.actions);
     expect(actions.options.every((a) => a.kind === "move")).toBe(true);
     // A UI bug can't pick a wrong action: asking for something not offered throws, taking nothing.
     await expect(actions.choose((a) => a.kind === "market")).rejects.toThrow("nothing offered");
@@ -69,8 +74,8 @@ describe("a scripted session", () => {
     const happened = await outcome.next();
     expect(happened.kind).toBe("moved");
     if (happened.kind !== "moved") return;
-    const next = await happened.rest.next();
-    const after = await next.view.read();
+    const next = await step(happened.rest);
+    const after = await readView(next.view);
     expect(after.turn).toBe(1);
     expect(after.pos).toEqual({ x: -4, y: 1 });
     expect(after.world.get({ x: -4, y: 1 })?.object).toEqual({ type: "PreviouslyVisited", data: { turnNumber: 1 } });
@@ -81,16 +86,16 @@ describe("a scripted session", () => {
 describe("undo, saving and loading", () => {
   it("undoes a move, and a saved game loads where it was", async () => {
     const { setup } = await newGame(program, "undo");
-    const [, b] = await (await setup.open()).choose(at(-5, 0));
-    const [, l] = await (await b.open()).choose(at(0, 5));
-    const [, f] = await (await l.open()).choose(at(4, 8));
-    const [, game] = await (await f.open()).choose(at(-8, 3));
+    const [, b] = await (await openPick(setup)).choose(at(-5, 0));
+    const [, l] = await (await openPick(b)).choose(at(0, 5));
+    const [, f] = await (await openPick(l)).choose(at(4, 8));
+    const [, game] = await (await openPick(f)).choose(at(-8, 3));
 
     const move = async (g: Game, x: number, y: number): Promise<Game> => {
-      const step = await g.next();
-      await step.view.read();
-      if (step.kind !== "turn") throw new Error("expected a turn");
-      const [, outcome] = await (await step.turn.act().open()).choose(
+      const s = await step(g);
+      await readView(s.view);
+      if (s.kind !== "turn") throw new Error("expected a turn");
+      const [, outcome] = await (await openPick(s.turn.act())).choose(
         (a) => a.kind === "move" && Position.equal(a.pos, { x, y })
       );
       const h = await outcome.next();
@@ -98,9 +103,9 @@ describe("undo, saving and loading", () => {
       return h.rest;
     };
     const turnOf = async (g: Game) => {
-      const step = await g.next();
-      if (step.kind !== "turn") throw new Error("expected a turn");
-      return { view: await step.view.read(), turn: step.turn };
+      const s = await step(g);
+      if (s.kind !== "turn") throw new Error("expected a turn");
+      return { view: await readView(s.view), turn: s.turn };
     };
 
     const moved = await turnOf(await move(game, -4, 1));
@@ -145,11 +150,13 @@ class RandomPlayer {
     return xs[Math.floor(this.rnd() * xs.length)]!;
   }
 
-  private async pick<T, K>(open: OpenPick<T, K>): Promise<K> {
+  private async pick<T, K>(pick: Pick<T, K>): Promise<K> {
+    const open = await openPick(pick);
     return (await open.take(this.oneOf(open.options)))[1];
   }
 
-  private async menu<T, C, K>(open: OpenMenu<T, C, K>, leaveChance: number): Promise<{ chosen: C } | { left: K }> {
+  private async menu<T, C, K>(menu: Menu<T, C, K>, leaveChance: number): Promise<{ chosen: C } | { left: K }> {
+    const open = await openMenu(menu);
     if (open.options.length === 0 || this.rnd() < leaveChance) return { left: open.leave() };
     return { chosen: (await open.take(this.oneOf(open.options)))[1] };
   }
@@ -158,13 +165,13 @@ class RandomPlayer {
     const r = await reveal.next();
     if (r.kind === "shown") return r.rest;
     this.note("goldenDie");
-    if (this.rnd() < 0.5) return r.keep();
-    return (await r.reroll())[1];
+    if (this.rnd() < 0.5) return r.rest.keep();
+    return (await r.rest.reroll())[1];
   }
 
   private async market<K>(m: Market<K>): Promise<K> {
     for (let i = 0; ; i++) {
-      const r = await this.menu(await m.open(), i >= 2 ? 1 : 0.3);
+      const r = await this.menu(m, i >= 2 ? 1 : 0.3);
       if ("left" in r) return r.left;
       this.note("traded");
       m = r.chosen;
@@ -173,7 +180,7 @@ class RandomPlayer {
 
   private async merchant<K>(m: Merchant<K>): Promise<K> {
     for (let i = 0; ; i++) {
-      const r = await this.menu(await m.open(), i >= 2 ? 1 : 0.3);
+      const r = await this.menu(m, i >= 2 ? 1 : 0.3);
       if ("left" in r) return r.left;
       this.note("swapped");
       m = r.chosen;
@@ -182,7 +189,7 @@ class RandomPlayer {
 
   private async sage<K>(s: Sage<K>): Promise<K> {
     for (let i = 0; ; i++) {
-      const r = await this.menu(await s.open(), i >= 2 ? 1 : 0.2);
+      const r = await this.menu(s, i >= 2 ? 1 : 0.2);
       if ("left" in r) return r.left;
       this.note("translated");
       const teaching = await r.chosen.next();
@@ -190,7 +197,7 @@ class RandomPlayer {
         s = teaching.rest;
         continue;
       }
-      const learn = await this.menu(await teaching.skills.open(), 0.2);
+      const learn = await this.menu(teaching.rest, 0.2);
       if ("chosen" in learn) this.note("learned");
       s = "chosen" in learn ? learn.chosen : learn.left;
     }
@@ -198,12 +205,12 @@ class RandomPlayer {
 
   private async give<K>(g: Give<K>): Promise<K> {
     for (;;) {
-      const step = await g.next();
-      if (step.kind === "done") {
-        this.note(step.recipe.dialect !== null && "finished" in step.recipe ? "finishedRecipe" : "gave");
-        return step.rest;
+      const s = await g.next();
+      if (s.kind === "done") {
+        this.note(s.value.dialect !== null && "finished" in s.value ? "finishedRecipe" : "gave");
+        return s.rest;
       }
-      g = await this.pick(await step.amounts.open());
+      g = await this.pick(s.rest);
     }
   }
 
@@ -211,28 +218,29 @@ class RandomPlayer {
     for (let i = 0; i < 4; i++) {
       const service = this.oneOf(["revealDialect", "revealIngredients", "give"] as const);
       if (service === "revealDialect") {
-        const r = await this.menu(await m.revealDialect().open(), 0.1);
+        const r = await this.menu(m.revealDialect(), 0.1);
         if ("left" in r) m = r.left;
         else {
           this.note("dialect");
           m = await this.roll(r.chosen);
         }
       } else if (service === "revealIngredients") {
-        const r = await this.menu(await m.revealIngredients().open(), 0.1);
+        const r = await this.menu(m.revealIngredients(), 0.1);
         if ("left" in r) m = r.left;
         else {
           this.note("ingredients");
           m = await this.roll(await this.roll(await this.roll(r.chosen)));
         }
       } else {
-        const r = await this.menu(await m.give().open(), 0.1);
+        const r = await this.menu(m.give(), 0.1);
         m = "left" in r ? r.left : await this.give(r.chosen);
       }
     }
     return m.leave();
   }
 
-  private async outcome(h: Happened<Game>): Promise<Game> {
+  private async outcome(outcome: Outcome<Game>): Promise<Game> {
+    const h = await outcome.next();
     this.note(h.kind);
     switch (h.kind) {
       case "moved":
@@ -240,33 +248,33 @@ class RandomPlayer {
       case "built":
         return h.rest;
       case "market":
-        return this.market(h.market);
+        return this.market(h.rest);
       case "merchant":
-        return this.merchant(h.merchant);
+        return this.merchant(h.rest);
       case "sage":
-        return this.sage(h.sage);
+        return this.sage(h.rest);
       case "marlon":
-        return this.marlon(h.marlon);
+        return this.marlon(h.rest);
       case "village": {
-        const v = await h.village.next();
-        if (v.kind === "revealed") return this.roll(v.page);
+        const v = await h.rest.next();
+        if (v.kind === "revealed") return this.roll(v.rest);
         this.note("boughtPage");
-        const after = await v.next.next();
-        return after.kind === "revealed" ? this.roll(after.page) : after.rest;
+        const after = await v.rest.next();
+        return after.kind === "revealed" ? this.roll(after.rest) : after.rest;
       }
       case "cave": {
-        const path = await this.roll(h.cave);
-        if (this.rnd() < 0.5) return this.pick(await (await this.roll(path.barrel())).open());
-        const chest = await path.treasure();
+        const path = await this.roll(h.rest);
+        if (this.rnd() < 0.5) return this.pick(await this.roll(path.barrel()));
+        const chest = await path.treasure().next();
         if (chest.kind === "empty") {
           this.note("emptyChest");
-          return this.pick(await chest.exit.open());
+          return this.pick(chest.rest);
         }
         this.note("artifact");
-        return this.pick(await (await this.roll(chest.artifact)).open());
+        return this.pick(await this.roll(chest.rest));
       }
       case "portal":
-        return this.pick(await h.exit.open());
+        return this.pick(h.rest);
     }
   }
 
@@ -277,38 +285,38 @@ class RandomPlayer {
       game = sandbox(program, seed);
     } else {
       const { setup } = await newGame(program, seed);
-      const beehive = await this.pick(await setup.open());
-      const lily = await this.pick(await beehive.open());
-      const farm = await this.pick(await lily.open());
-      game = await this.pick(await farm.open());
+      const beehive = await this.pick(setup);
+      const lily = await this.pick(beehive);
+      const farm = await this.pick(lily);
+      game = await this.pick(farm);
     }
     for (let i = 0; i < steps; i++) {
-      const step = await game.next();
-      await step.view.read();
-      if (step.kind !== "turn") {
+      const s = await step(game);
+      const view = await readView(s.view);
+      if (s.kind !== "turn") {
         // An ending can be undone; sometimes do, to play on.
         if (this.rnd() < 0.5) {
-          step.ending.quit();
-          return step.kind;
+          s.ending.quit();
+          return s.kind;
         }
         this.note("undoneEnding");
-        game = step.ending.undo();
+        game = s.ending.undo();
         continue;
       }
       const r = this.rnd();
       if (r < 0.05) {
         this.note("undo");
-        game = step.turn.undo();
+        game = s.turn.undo();
         continue;
       }
       if (r < 0.08) {
         this.note("save");
-        const [saved, rest] = await step.turn.save();
+        const [saved, rest] = await s.turn.save();
         // Half the time, carry on from the saved game instead, loaded afresh.
         if (this.rnd() < 0.5) {
           game = rest;
         } else {
-          const next = await rest.next();
+          const next = await step(rest);
           if (next.kind === "turn") next.turn.quit();
           else next.ending.quit();
           game = load(program, JSON.parse(JSON.stringify(saved)));
@@ -317,20 +325,21 @@ class RandomPlayer {
       }
       if (r < 0.1) {
         this.note("autoCollect");
-        game = step.turn.autoCollect(this.rnd() < 0.5);
+        game = s.turn.autoCollect(this.rnd() < 0.5);
         continue;
       }
-      const open = await step.turn.act().open();
+      const open = await openPick(s.turn.act());
+      expect(open.options).toEqual(view.actions);
       const interactions = open.options.filter((a: Action) => a.kind !== "move");
       const pool = interactions.length > 0 && this.rnd() < 0.6 ? interactions : open.options;
       const wanted = this.oneOf(pool);
       if (process.env.TRACE) console.log(`step ${i}:`, JSON.stringify(wanted));
       const [, outcome] = await open.take(wanted);
-      game = await this.outcome(await outcome.next());
+      game = await this.outcome(outcome);
     }
-    const step = await game.next();
-    if (step.kind === "turn") step.turn.quit();
-    else step.ending.quit();
+    const last = await step(game);
+    if (last.kind === "turn") last.turn.quit();
+    else last.ending.quit();
     return "playing";
   }
 }

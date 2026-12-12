@@ -10,6 +10,24 @@ more info here:
 
 If you find any bugs, feel free to file an issue.
 
+# How it's made
+
+The game is written in [Par](https://github.com/par-team/par-lang), a language built on linear logic
+and session types, and runs in the browser through WebAssembly.
+
+- `par-rules/`: the rules (board, inventory, recipes, dice, …) as plain Par functions.
+- `par/`: the game flow. `par/src/dragon/Game.par` is a session type that *is* the game's protocol:
+  what the game offers at each point, what the player can answer, in what order, and how it ends.
+  Session transformers add automatic collecting and undo.
+- `par-tests/`: tests for both.
+- `host/`: a small Rust host that runs the compiled game in the browser (wasm-bindgen), knowing nothing
+  about the game itself.
+- `tools/protogen/`: generates the TypeScript mirror of the protocol, and Par's relays, from the Par types.
+- `web/`: the React interface, which drives the game through the generated mirror. No game logic in
+  TypeScript.
+
+See `web/README.md` for building, testing and deploying, and `docs/` for the design.
+
 # Trailer
 
 (Purpose of trailer is mainly to show controls, not to be an exhaustive rules explanation. For that, see one of the above links.)

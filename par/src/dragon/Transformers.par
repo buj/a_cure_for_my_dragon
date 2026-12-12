@@ -118,7 +118,7 @@ def AutoCollect = [on, game] chan outer {
           outer.loop@turn
         }
         .act => {
-          let (_, outcome) outer = Relay.Pick(turn.act, outer)
+          let (outcome) outer = Relay.Pick(turn.act, outer)
           let (game) outer = Relay.Outcome(outcome, outer)
           outer.loop@turn
         }
@@ -200,7 +200,7 @@ def Undoable = [start, on] chan outer {
             .some state => .item(state) history,
             .none! => history,
           }
-          let (_, outcome) outer = Relay.Pick(turn.act, outer)
+          let (outcome) outer = Relay.Pick(turn.act, outer)
           let (game) outer = Relay.Outcome(outcome, outer)
           outer.loop@turn
         }

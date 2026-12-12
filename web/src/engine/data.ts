@@ -66,7 +66,7 @@ export function bool(raw: Raw): boolean {
 }
 
 // The `n` parts of a tuple `(a, b, …)!`.
-export function tuple(raw: Raw, n: number): Raw[] {
+export function parts(raw: Raw, n: number): Raw[] {
   const parts: Raw[] = [];
   let rest = raw;
   for (let i = 0; i < n; i++) {
@@ -76,6 +76,27 @@ export function tuple(raw: Raw, n: number): Raw[] {
   }
   if (rest !== null) fail(`${n}-tuple`, raw);
   return parts;
+}
+
+// A tuple `(a, b, …)!`, decoded part by part into a TS tuple.
+export function tuple<T extends unknown[]>(...items: { [I in keyof T]: Decoder<T[I]> }): Decoder<T> {
+  return (raw) => parts(raw, items.length).map((part, i) => items[i]!(part)) as T;
+}
+
+// Plain data passed on as it is (a saved game: the UI stores it without looking inside).
+export function raw(value: Raw): Raw {
+  return value;
+}
+
+// Encoding what the UI sends to the game.
+export function encodeString(s: string): Raw {
+  return s;
+}
+export function encodeBool(b: boolean): Raw {
+  return { tag: b ? "true" : "false", value: null };
+}
+export function encodeRaw(value: Raw): Raw {
+  return value;
 }
 
 export function list<T>(item: Decoder<T>): Decoder<T[]> {
@@ -120,25 +141,25 @@ export const sageId = enumOf(SageId, "SageId");
 export const terrain = enumOf(WorldTerrainType, "Terrain");
 
 export function pos(raw: Raw): Position {
-  const [x, y] = tuple(raw, 2);
+  const [x, y] = parts(raw, 2);
   return { x: int(x), y: int(y) };
 }
 
 // (honey, mushroom, waterlily)!
 export function perResource(raw: Raw): PerResource {
-  const [honey, mushroom, waterlily] = tuple(raw, 3).map(nat);
+  const [honey, mushroom, waterlily] = parts(raw, 3).map(nat);
   return { Honey: honey!, Mushroom: mushroom!, Waterlily: waterlily! };
 }
 
 // (dragonfly, mouse, fish, bird)!
 export function perDialect(raw: Raw): PerDialect {
-  const [dragonfly, mouse, fish, bird] = tuple(raw, 4).map(nat);
+  const [dragonfly, mouse, fish, bird] = parts(raw, 4).map(nat);
   return { Dragonfly: dragonfly!, Mouse: mouse!, Fish: fish!, Bird: bird! };
 }
 
 // (rubies, goods, raw pages, translated pages)!
 export function inventory(raw: Raw): Inventory {
-  const [rubies, alchemy, rawPages, translatedPages] = tuple(raw, 4);
+  const [rubies, alchemy, rawPages, translatedPages] = parts(raw, 4);
   return {
     rubies: nat(rubies),
     alchemy: perResource(alchemy),
@@ -168,19 +189,19 @@ export function inventoryOpt(raw: Raw): InventoryOpt {
 // (cost, gain)!
 export type Trade = { cost: InventoryOpt; gain: InventoryOpt };
 export function trade(raw: Raw): Trade {
-  const [cost, gain] = tuple(raw, 2);
+  const [cost, gain] = parts(raw, 2);
   return { cost: inventoryOpt(cost), gain: inventoryOpt(gain) };
 }
 
 // (dialect, good)!
 export function lostPage(raw: Raw): LostPage {
-  const [d, r] = tuple(raw, 2);
+  const [d, r] = parts(raw, 2);
   return { dialect: dialect(d), cost: resource(r) };
 }
 
 // (pages, position)!
 export function wheel(raw: Raw): LostPagesGenerator {
-  const [pages, position] = tuple(raw, 2);
+  const [pages, position] = parts(raw, 2);
   return { wheel: list(lostPage)(pages), pos: nat(position) };
 }
 
@@ -188,7 +209,7 @@ export function wheel(raw: Raw): LostPagesGenerator {
 export function village(raw: Raw): Village {
   return {
     pages: list((p) => {
-      const [page, cost, purchased] = tuple(p, 3);
+      const [page, cost, purchased] = parts(p, 3);
       return { page: lostPage(page), cost: nat(cost), purchased: bool(purchased) };
     })(raw),
   };
@@ -222,7 +243,7 @@ export function worldObject(raw: Raw): WorldObject {
 
 // (terrain, object, start)!
 export function cell(raw: Raw): Cell {
-  const [t, object, start] = tuple(raw, 3);
+  const [t, object, start] = parts(raw, 3);
   const out: Cell = { terrain: terrain(t) };
   const o = option(worldObject)(object);
   if (o !== undefined) out.object = o;
@@ -233,31 +254,32 @@ export function cell(raw: Raw): Cell {
 export function world(raw: Raw): World {
   return new World(
     list((entry) => {
-      const [p, c] = tuple(entry, 2);
+      const [p, c] = parts(entry, 2);
       return { pos: pos(p), value: cell(c) };
     })(raw)
   );
 }
 
-// (inventory, skills, artifacts)!, plus the capacity the game computes.
-export function character(raw: Raw, capacity: number): Character {
-  const [inv, skills, artifacts] = tuple(raw, 3);
-  return { inventory: inventory(inv), skills: list(skill)(skills), artifacts: list(artifact)(artifacts), capacity };
+// (inventory, skills, artifacts)!
+export type CharacterParts = Omit<Character, "capacity">;
+export function characterParts(raw: Raw): CharacterParts {
+  const [inv, skills, artifacts] = parts(raw, 3);
+  return { inventory: inventory(inv), skills: list(skill)(skills), artifacts: list(artifact)(artifacts) };
 }
 
 export function recipe(raw: Raw): Recipe {
   const { tag, value } = either(raw);
   switch (tag) {
     case "unknown": {
-      const [pages, price] = tuple(value, 2);
+      const [pages, price] = parts(value, 2);
       return { dialect: null, numPages: nat(pages), rubiesCost: nat(price) };
     }
     case "dialect": {
-      const [d, pages] = tuple(value, 2);
+      const [d, pages] = parts(value, 2);
       return { dialect: dialect(d), numPages: nat(pages) };
     }
     case "collecting": {
-      const [d, pages, required, collected] = tuple(value, 4);
+      const [d, pages, required, collected] = parts(value, 4);
       return {
         dialect: dialect(d),
         numPages: nat(pages),
@@ -266,7 +288,7 @@ export function recipe(raw: Raw): Recipe {
       };
     }
     case "finished": {
-      const [d, pages, required] = tuple(value, 3);
+      const [d, pages, required] = parts(value, 3);
       return { dialect: dialect(d), numPages: nat(pages), ingredients: nonZero(perResource(required)), finished: true };
     }
     default:
@@ -276,11 +298,11 @@ export function recipe(raw: Raw): Recipe {
 
 // (dialects, ingredient pairs, amounts)!
 export function generator(raw: Raw): RecipeGenerator {
-  const [dialects, pairs, amounts] = tuple(raw, 3);
+  const [dialects, pairs, amounts] = parts(raw, 3);
   return {
     remainingDialects: list(dialect)(dialects),
     ingredientsRemainingCombinations: list((p) => {
-      const [a, b] = tuple(p, 2);
+      const [a, b] = parts(p, 2);
       return [resource(a), resource(b)] as [AlchemicalResource, AlchemicalResource];
     })(pairs),
     ingredientsRemainingCounts: list(nat)(amounts),
@@ -313,11 +335,11 @@ export function action(raw: Raw): Action {
       return { kind: tag, pos: pos(value) };
     case "collect":
     case "build": {
-      const [p, r] = tuple(value, 2);
+      const [p, r] = parts(value, 2);
       return { kind: tag, pos: pos(p), resource: resource(r) };
     }
     case "sage": {
-      const [p, s] = tuple(value, 2);
+      const [p, s] = parts(value, 2);
       return { kind: "sage", pos: pos(p), sage: sageId(s) };
     }
     default:
@@ -325,44 +347,31 @@ export function action(raw: Raw): Action {
   }
 }
 
-// (give, get)!
-export type Swap = { give: Dialect; get: Dialect };
-export function swap(raw: Raw): Swap {
-  const [give, get] = tuple(raw, 2);
-  return { give: dialect(give), get: dialect(get) };
-}
 
-// (first, second)!
-export function resourcePair(raw: Raw): [AlchemicalResource, AlchemicalResource] {
-  const [a, b] = tuple(raw, 2);
-  return [resource(a), resource(b)];
-}
 
-export type ViewFields = {
-  turn: Raw;
-  pos: Raw;
-  world: Raw;
-  character: Raw;
-  capacity: Raw;
-  recipes: Raw;
-  wheel: Raw;
-  lastCave: Raw;
-  generator: Raw;
-  actions: Raw;
-};
-
-export function gameView(f: ViewFields): GameView {
+// The UI's view, from the fields of the game's `View` record (as protocol.gen.ts reads them).
+export function gameView(f: {
+  turn: number;
+  pos: Position;
+  world: World;
+  character: CharacterParts;
+  capacity: number;
+  recipes: Recipe[];
+  wheel: LostPagesGenerator;
+  lastCave: Position | undefined;
+  generator: RecipeGenerator;
+  actions: Action[];
+}): GameView {
   const view: GameView = {
-    turn: nat(f.turn),
-    pos: pos(f.pos),
-    world: world(f.world),
-    character: character(f.character, nat(f.capacity)),
-    recipes: list(recipe)(f.recipes),
-    lostPages: wheel(f.wheel),
-    recipeGenerator: generator(f.generator),
-    actions: list(action)(f.actions),
+    turn: f.turn,
+    pos: f.pos,
+    world: f.world,
+    character: { ...f.character, capacity: f.capacity },
+    recipes: f.recipes,
+    lostPages: f.wheel,
+    recipeGenerator: f.generator,
+    actions: f.actions,
   };
-  const lastCave = option(pos)(f.lastCave);
-  if (lastCave !== undefined) view.lastVisitedCave = lastCave;
+  if (f.lastCave !== undefined) view.lastVisitedCave = f.lastCave;
   return view;
 }

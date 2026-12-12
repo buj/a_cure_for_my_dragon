@@ -2,6 +2,8 @@
 # Builds what the web app needs from the Par game and the Rust host:
 #   public/dragon.pvm       the compiled game (par compile)
 #   src/engine/host/        the wasm host and its JS bindings (wasm-bindgen --target web)
+# and checks that the generated protocol code (par/src/dragon/Relay.par, src/engine/protocol.gen.ts)
+# is up to date with the Par types (tools/protogen --check).
 # Needs the `par` CLI and `wasm-bindgen` on PATH (or PAR / WASM_BINDGEN set), both from the versions
 # pinned in ../host/Cargo.toml.
 set -euo pipefail
@@ -9,6 +11,10 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$here/.." && pwd)"
 PAR="${PAR:-par}"
 WASM_BINDGEN="${WASM_BINDGEN:-wasm-bindgen}"
+
+(cd "$repo/tools/protogen" && cargo build --release --quiet)
+"$repo/tools/protogen/target/release/protogen" "$repo/par" \
+  --relay "$repo/par/src/dragon/Relay.par" --ts "$here/src/engine/protocol.gen.ts" --check
 
 (cd "$repo/par" && "$PAR" compile --max_interactions 0)
 cp "$repo/par/compiled.pvm" "$here/public/dragon.pvm"

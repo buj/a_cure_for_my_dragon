@@ -1,0 +1,10 @@
+[package]
+name = "protogen"
+version = "0.1.0"
+edition = "2024"
+description = "Generates the session-protocol boilerplate from the Par game's types: Par relays and the TypeScript mirror."
+
+# Must be the same Par rev as ../../host/Cargo.toml and the `par` CLI.
+[dependencies]
+par-core = { git = "https://github.com/par-team/par-lang", rev = "78f58f8627b3f390e1250759d1bfc1fc52a5acea" }
+par-builtin = { git = "https://github.com/par-team/par-lang", rev = "78f58f8627b3f390e1250759d1bfc1fc52a5acea" }

@@ -4,13 +4,16 @@ A Vite + React app that runs the Par game (`../par`) in the browser, through the
 
 - `src/engine/` talks to the game:
   - `par.ts` loads the wasm host and the compiled game;
-  - `protocol.ts` is a hand-written TypeScript mirror of the game protocol in `par/src/dragon/Game.par`:
-    one class per session type, and each object can be used only once;
+  - `protocol.gen.ts` is the TypeScript mirror of the game protocol, generated from the Par types by
+    `../tools/protogen` (`npm run protogen`): one class per session type, and each object can be used
+    only once;
+  - `protocol.ts` adds a little on top: choosing from picks and menus by value, reading the view, and
+    one step of the game at a time;
   - `data.ts` decodes the plain data the game sends into the types in `model.ts`.
 - `src/ui/` is the interface:
   - `driver.ts` walks the protocol and asks the player whenever the protocol needs an answer;
   - `useGame.ts` turns that into React state;
-  - `Board.tsx` and `widgets.tsx` come from the old UI (`../src/ui`);
+  - `Board.tsx` and `widgets.tsx` come from the earlier TypeScript version's UI;
   - on a turn, click a hex to move there, or long-press a hex next to you to interact with it;
   - undo (button or ctrl + z) and automatic collecting come from the Par game's transformers;
   - after every action the game is saved in localStorage (the state the game hands over, and the
@@ -19,13 +22,22 @@ A Vite + React app that runs the Par game (`../par`) in the browser, through the
 There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game.
 
 ## Building
-The engine needs the `par` CLI and `wasm-bindgen`, both at the versions pinned in `../host/Cargo.toml`:
+The engine needs the `par` CLI and `wasm-bindgen`, both at the versions pinned in `../host/Cargo.toml`,
+and a Rust toolchain with the `wasm32-unknown-unknown` target. It also checks that the generated
+protocol code is up to date.
 ```bash
 PAR=/path/to/par npm run engine
 ```
 ```bash
 npm install && npm run dev
 ```
+
+## Deploying
+By hand, to GitHub Pages (the `gh-pages` branch), as before:
+```bash
+PAR=/path/to/par npm run deploy
+```
+This builds the engine and the app, then pushes `dist/` to the `gh-pages` branch.
 
 ## Tests
 ```bash
