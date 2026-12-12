@@ -100,28 +100,32 @@ export default function App() {
         </div>
         <div>{program === null ? (loadError ?? "loading the game…") : view ? `turn ${view.turn}` : ""}</div>
       </div>
-      <div style={{ display: "flex", overflowY: "clip", flexGrow: 1 }}>
-        <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+      {/* As in the earlier version: this container keeps the row below within the window (a flex item
+          that scrolls can shrink below its content), so a long log scrolls inside its own column. */}
+      <div className="game" style={{ flexGrow: 1, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+        {/* minHeight 0: the row keeps the height it's given, so the log and the side panels scroll in
+            their own columns while the board stays where it is. */}
+        <div style={{ display: "flex", overflowY: "clip", flexGrow: 1, minHeight: 0 }}>
           <PromptPanel log={game.log} ask={game.ask} ended={game.ended} error={game.error} />
-        </div>
-        <Board
-          world={game.world}
-          turn={view?.turn ?? 0}
-          pos={view?.pos ?? null}
-          artifacts={view?.character.artifacts ?? []}
-          lastVisitedCave={view?.lastVisitedCave}
-          ask={game.ask}
-          hint={game.hint && { action: actionPos(game.hint.action), target: game.hint.target }}
-        />
-        <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
-          {view && (
-            <>
-              <RecipesWidget recipes={view.recipes} generator={view.recipeGenerator} />
-              <LostPagesWidget lostPages={view.lostPages} />
-              <InventoryWidget character={view.character} />
-              <SkillsWidget skills={view.character.skills} />
-            </>
-          )}
+          <Board
+            world={game.world}
+            turn={view?.turn ?? 0}
+            pos={view?.pos ?? null}
+            artifacts={view?.character.artifacts ?? []}
+            lastVisitedCave={view?.lastVisitedCave}
+            ask={game.ask}
+            hint={game.hint && { action: actionPos(game.hint.action), target: game.hint.target }}
+          />
+          <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+            {view && (
+              <>
+                <RecipesWidget recipes={view.recipes} generator={view.recipeGenerator} />
+                <LostPagesWidget lostPages={view.lostPages} />
+                <InventoryWidget character={view.character} />
+                <SkillsWidget skills={view.character.skills} />
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
