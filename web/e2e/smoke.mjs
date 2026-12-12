@@ -73,11 +73,18 @@ await expectText("The village has a page for sale");
 const villageHas = () => page.evaluate(() => document.querySelectorAll(".villagePage").length);
 if ((await villageHas()) !== 1) throw new Error("the village should show its page");
 
+// The log records each question with its answer, each action, and each new turn.
+const logText = () => page.getByTestId("prompt-panel").innerText();
+for (const line of ["❓ Choose your starting point (one of the banners). ➜ (-5, 0)", "— Turn 1 —", "▶ move to (-4, 1)", "— Turn 2 —", "▶ visit the village at (-2, 0)"]) {
+  if (!(await logText()).includes(line)) throw new Error(`the log should have: ${line}`);
+}
+console.log("questions, answers and turns in the log: ok");
+
 // Undo the village visit (ctrl + z): the page and its log line are gone again.
 await page.keyboard.press("Control+z");
 await expectText("↩ Undone.");
 await page.waitForFunction(() => document.querySelectorAll(".villagePage").length === 0);
-if ((await page.getByTestId("prompt-panel").innerText()).includes("The village has a page")) {
+if ((await logText()).includes("The village has a page") || (await logText()).includes("▶ visit the village")) {
   throw new Error("undo should cut the log back");
 }
 
@@ -86,7 +93,9 @@ await page.reload();
 await page.getByText("turn 2", { exact: true }).waitFor({ timeout: 30000 });
 await expectText("Turn 2");
 await expectText('New game, seed "e2e"');
-console.log("undo and reload: ok");
+if ((await page.locator("#seedInput").inputValue()) !== "e2e") throw new Error("the seed box should show the game's seed");
+if ((await logText()).split("— Turn 2 —").length !== 2) throw new Error("a reload shouldn't mark the turn again");
+console.log("undo and reload (with the seed in the seed box): ok");
 
 const log = await page.getByTestId("prompt-panel").innerText();
 console.log(log.split("\n").filter(Boolean).slice(-4).join("\n"));

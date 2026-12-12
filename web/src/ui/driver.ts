@@ -27,6 +27,7 @@ import {
 import type { Position, Recipe } from "../engine/model";
 import type { Bridge } from "./prompts";
 import {
+  actionStr,
   adviceStr,
   alchemyStr,
   artifactStr,
@@ -34,6 +35,7 @@ import {
   dialectStr,
   inventoryOptStr,
   lostPageStr,
+  posStr,
   recipeStr,
   skillStr,
   swapStr,
@@ -47,21 +49,25 @@ export async function play(program: ParProgram, seed: string, ui: Bridge): Promi
   const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).");
   const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).");
   const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).");
-  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest)."), ui);
+  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest)."), ui, true);
 }
 
 // A new game that the bot sets up.
 export async function watch(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
   ui.log(`New game, seed "${seed}", set up by the bot.`);
-  await playOn(botSetUp(program, seed), ui);
+  await playOn(botSetUp(program, seed), ui, true);
 }
 
 // Continues a saved game.
 export async function resume(program: ParProgram, state: SavedState, ui: Bridge): Promise<void> {
-  await playOn(load(program, state), ui);
+  await playOn(load(program, state), ui, false);
 }
 
-async function playOn(game: Game, ui: Bridge): Promise<void> {
+// The log records every question with its answer (as the earlier version's did), and marks each
+// new turn. A turn's marker is logged after the action that led to it, so undo takes it away too.
+// `markFirst`: whether to mark the first turn (not when carrying on with a saved game, whose log has).
+async function playOn(game: Game, ui: Bridge, markFirst: boolean): Promise<void> {
+  let lastTurn = -1;
   let recipes: Recipe[] = [];
   let autoCollect = true; // Main.Load starts with automatic collecting on
   let saved = false; // whether this position is saved already
@@ -70,6 +76,8 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     const view = await readView(s.view);
     recipes = view.recipes;
     ui.show(view);
+    if (view.turn > lastTurn && (lastTurn >= 0 || markFirst)) ui.log(`— Turn ${view.turn} —`);
+    lastTurn = view.turn;
     if (s.kind !== "turn") {
       ui.log(s.kind === "won" ? `🐉 Kaspen is cured! You won in ${view.turn} turns.` : "☠️ A dead end: there is nowhere left to go.");
       ui.over(s.kind);
@@ -126,6 +134,7 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
       continue;
     }
     ui.checkpoint();
+    ui.log(`▶ ${actionStr(answer.action)}`);
     const [, outcome] = await (await openPick(s.turn.act())).take(answer.action);
     game = await outcomeOf(ui, outcome, recipes);
   }
@@ -134,11 +143,14 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
 async function pickPosition<K>(ui: Bridge, pick: Pick<Position, K>, text: string): Promise<K> {
   const open = await openPick(pick);
   const p = await ui.ask({ kind: "positions", text, positions: open.options });
+  ui.log(`❓ ${text} ➜ ${posStr(p)}`);
   return (await open.take(p))[1];
 }
 
 async function buttons(ui: Bridge, text: string, options: string[]): Promise<number> {
-  return ui.ask({ kind: "buttons", text, options });
+  const i = await ui.ask({ kind: "buttons", text, options });
+  ui.log(`❓ ${text} ➜ ${options[i] ?? i}`);
+  return i;
 }
 
 // A die roll: shown, or (with the Golden Die) kept or rerolled.

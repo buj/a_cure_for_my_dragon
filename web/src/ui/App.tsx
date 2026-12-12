@@ -16,19 +16,23 @@ export default function App() {
   const [program, setProgram] = React.useState<ParProgram | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
+  const [seedInput, setSeedInput] = React.useState("rng seed");
   React.useEffect(() => {
     loadProgram(pvmUrl).then(
       (p) => {
         setProgram(p);
         // Carry on with the saved game, if there is one.
         const save = readSave();
-        if (save !== null) setStart({ kind: "load", save, n: 0 });
+        if (save !== null) {
+          setStart({ kind: "load", save, n: 0 });
+          // As in the earlier version: the seed box shows the game being carried on.
+          if (save.seed !== undefined) setSeedInput(save.seed);
+        }
       },
       (e: unknown) => setLoadError(String(e))
     );
   }, []);
 
-  const [seedInput, setSeedInput] = React.useState("rng seed");
   const begin = (seed: string) => setStart((s) => ({ kind: "new", seed, n: (s?.n ?? 0) + 1 }));
   const autoCollect = React.useRef(true);
   const game = useGame(program, start, autoCollect);
