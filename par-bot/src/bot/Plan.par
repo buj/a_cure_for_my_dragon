@@ -314,6 +314,45 @@ def Room = [state, board, p] Nat.Max(0, MoveWithin(state, board, *(p), 3, RoomCa
 dec RoomCap : Nat
 def RoomCap = 12
 
+// The hexes that must stay reachable: next to Marlon (while recipes are unfinished), and home.
+// Visited hexes can be passed but not stopped on, so the board can split into parts that moves can't
+// cross: a move into a part cut off from these loses the game.
+dec Lifelines : [State, Board] List<Types.Pos>
+def Lifelines = [state, board] do {
+  let f = State.Fields(state)
+  let home = World.Positions(f.world, box [(_, _, start)!] start == .chosen!)
+  let marlon = if {
+    Recipes.AllFinished(f.recipes) => .end!,
+    else => List.FlatMap(Where(f.world, box [o] o == .some .marlon!), box [m] Stands(board, f.character, m)),
+  }
+} in Util.Append(marlon, home)
+
+// Whether a move from `p` can still reach one of `targets` (any, if there are none).
+dec Reaches : [State, Board, Types.Pos, List<Types.Pos>] Bool
+def Reaches = [state, board, p, targets] if {
+  targets == .end! or List.Contains(targets, p) => .true!,
+  else => do {
+    let character = State.Fields(state).character
+    let seen = BoxMap.New(type Types.Pos, type Nat).put(p, 0)
+    let frontier: List<Types.Pos> = *(p)
+  } in Nat.Repeat(60).begin.case {
+    .end! => .false!,
+    .step more => do {
+      let none: List<Types.Pos> = .end!
+      let (seen, fresh)! = List.ForEach((seen, none)!, List.FlatMap(frontier, box [q] NextStops(board, character, q, .end!)),
+        box [(seen, fresh)!, q] if {
+          seen.get(q) is .none! and Reserved(board, q) => (seen.put(q, 0), fresh)!,
+          seen.get(q) is .none! => (seen.put(q, 0), .item(q) fresh)!,
+          else => (seen, fresh)!,
+        })
+    } in if {
+      List.Any(targets, box [t] seen.get(t) is .some _) => .true!,
+      fresh == .end! => .false!,
+      else => do { let frontier = fresh } in more.loop,
+    },
+  },
+}
+
 // Turns from `sources` (at 0) to each hex where a move can end, counting real moves: each turn is
 // a move to a free hex within reach, or (with the Portal Stone) a trip through a portal next to the
 // bot. (A count of steps would be wrong: a move can pass over visited hexes but not stop on them.)
@@ -514,29 +553,46 @@ def RevealCost = [state, price] if {
   else => price + Reserve(state),
 }
 
-// Whether a trip to Marlon is worth it: revealing something, or giving a good share of what a recipe
-// needs (or all it still needs).
+// What a visit to Marlon would do now, in half services: revealing a dialect or a recipe's
+// ingredients, or finishing a recipe, counts 2; giving without finishing counts 1.
+dec MarlonUnits : [State] Nat
+def MarlonUnits = [state] do {
+  let inv = Inv(state)
+  let (units, _)! = List.ForEach((0, Rubies(state))!, State.Fields(state).recipes, box [(units, rubies)!, r] if {
+    r is .unknown(_, price)! and rubies >= RevealCost(state, price) => (units + 2, Nat.Max(0, rubies - price))!,
+    r is .dialect(d, n)! and Inventory.TranslatedOf(inv, d) >= n => (units + 2, rubies)!,
+    r is .collecting(_, _, required, collected)! and Givable(inv, required, collected) > 0 => if {
+      Finishes(inv, required, collected) => (units + 2, rubies)!,
+      else => (units + 1, rubies)!,
+    },
+    else => (units, rubies)!,
+  })
+} in units
+
+// The services still needed from Marlon, in half services: a recipe still unknown needs three (its
+// dialect, its ingredients, and at least one give), one with a known dialect two, one being
+// collected one.
+dec MarlonNeeds : [State] Nat
+def MarlonNeeds = [state] List.ForEach(0, State.Fields(state).recipes, box [acc, r] r.case {
+  .unknown _ => acc + 6,
+  .dialect _ => acc + 4,
+  .collecting _ => acc + 2,
+  .finished _ => acc,
+})
+
+// Whether a trip to Marlon is worth it. Each visit uses up one of the free hexes around him, so a
+// visit should do at least its share of what is still needed (the needs over the hexes left); one
+// that does less is only made when nothing else is worth doing.
 dec MarlonWeight : [State] Nat
 def MarlonWeight = [state] do {
-  let inv = Inv(state)
-  let recipes = State.Fields(state).recipes
-  let finishing = List.Any(recipes, box [r] if {
-    r is .collecting(_, _, required, collected)! => Givable(inv, required, collected) > 0 and Finishes(inv, required, collected),
-    else => .false!,
-  })
-  let giving = List.ForEach(0, recipes, box [acc, r] if {
-    r is .collecting(_, _, required, collected)! => acc + Givable(inv, required, collected),
-    else => acc,
-  })
-} in MarlonNext(state).case {
-  .leave! => 0,
-  .ingredients _ => 100,
-  .dialect _ => 85,
-  .give _ => if {
-    finishing => 95,
-    giving >= Capacity(state) => 70,
-    else => 0,
-  },
+  let f = State.Fields(state)
+  let board = BoardOf(f.world)
+  let left = List.ForEach(0, Where(f.world, box [o] o == .some .marlon!), box [acc, m] acc + List.Length(Stands(board, f.character, m)))
+  let units = MarlonUnits(state)
+} in if {
+  units == 0 => 0,
+  units * left >= MarlonNeeds(state) => Nat.Min(100, 70 + 10 * units),
+  else => 3,
 }
 
 def GiveAmount = [state, index, r] do {
@@ -780,9 +836,10 @@ def Best = [state, actions] do {
   // Interactions here take no turn: do them first (but a cave takes turns).
   let free = List.Filter(scored, box [(_, (_, _, reason, local)!)!] local is .some _ and reason != .cave!)
   // The best-scoring goal, skipping trips to a hex whose free hexes around are all traps.
+  let lifelines = Lifelines(state, board)
   let open: box [Heading] Bool = box [(_, stands, _, local)!] if {
     local is .some _ => .true!,
-    else => List.Any(stands, box [s] Room(state, board, s) >= 4),
+    else => List.Any(stands, box [s] Room(state, board, s) >= 4 and Reaches(state, board, s, lifelines)),
   }
   let best: box [List<(Nat, Heading)!>] Option<Heading> = box [list]
     List.Find(List.SortBy(list, box [(score, _)!] 1000000 - score), box [(_, heading)!] open(heading))
@@ -798,8 +855,8 @@ def Best = [state, actions] do {
 // among those, the fewest steps, then not using up a free hex next to Marlon, a market or a cave on
 // the way elsewhere, and keeping room around. Each move must end on a free hex, so a crowded part of
 // the board can close in (the dead-end rule): among the fastest moves (else those a turn slower) it
-// takes one with plenty of room after it (`Room`), else some room; only when no such move gets
-// closer does it take a slower one.
+// takes one with plenty of room after it (`Room`), else some room, and from which Marlon and home
+// can still be reached (`Lifelines`); only when no such move gets closer does it take a slower one.
 dec Toward : [State, List<Game.Action>, List<Types.Pos>] Option<Game.Action>
 def Toward = [state, actions, stands] do {
   let f = State.Fields(state)
@@ -819,8 +876,9 @@ def Toward = [state, actions, stands] do {
   } in turnsOf(q) * 1000 + Nat.Min(99, steps.get(q)->Util.OrElse(99)) * 10 + crowding
     + Nat.Max(0, 7 - List.Length(Stands(board, character, q))))
   let fastest = List.First(ranked)->Option.Map(turnsOf)->Util.OrElse(1000)
+  let lifelines = Lifelines(state, board)
   let safe: box [Nat, Nat] Option<Types.Pos> = box [enough, slack] List.Find(ranked, box [q]
-    turnsOf(q) <= fastest + slack and Room(state, board, q) >= enough)
+    turnsOf(q) <= fastest + slack and Room(state, board, q) >= enough and Reaches(state, board, q, lifelines))
   let move: Option<Types.Pos> = if {
     safe(RoomCap, 0) is .some q => .some q,
     safe(RoomCap, 1) is .some q => .some q,
@@ -846,9 +904,12 @@ dec Roomiest : [State, List<Game.Action>] Option<Game.Action>
 def Roomiest = [state, actions] do {
   let character = State.Fields(state).character
   let board = BoardOf(State.Fields(state).world)
+  let lifelines = Lifelines(state, board)
 } in List.MaxBy(List.Filter(actions, box [a] a is .move _), box [a] if {
   a is .move q and Reserved(board, q) => 0,
-  a is .move q => 1 + Room(state, board, q) * 100 + Onward(board, character, q),
+  a is .move q => do {
+    let connected = if { Reaches(state, board, q, lifelines) => 10000, else => 0 }
+  } in 1 + connected + Room(state, board, q) * 100 + Onward(board, character, q),
   else => 0,
 })
 
@@ -899,9 +960,10 @@ def ChooseExit = [state, exits] do {
 } in Best(state, .end!).case {
   .some(_, stands, _, _)! => do {
     let field = MoveField(state, board, stands)
+    let lifelines = Lifelines(state, board)
     let roomy = List.Filter(exits, box [q] if {
       Reserved(board, q) and not List.Contains(stands, q) => .false!,
-      else => Room(state, board, q) >= 4,
+      else => Room(state, board, q) >= 4 and Reaches(state, board, q, lifelines),
     })
     let options = if { roomy == .end! => exits, else => roomy }
   } in List.MinBy(options, box [q] field.get(q)->Util.OrElse(1000))->Util.OrElse(first),
