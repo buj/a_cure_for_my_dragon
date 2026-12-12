@@ -39,10 +39,16 @@ async function expectText(text) {
   await page.getByTestId("prompt-panel").getByText(text, { exact: false }).first().waitFor({ timeout: 15000 });
 }
 
+// New games and the settings are in the game menu, collapsed unless opened.
+async function openMenu() {
+  if (await page.getByTestId("menu").isHidden()) await page.getByText("☰ Game").click();
+}
+
 const t0 = Date.now();
 await page.goto(url);
-await page.getByRole("button", { name: "Start game with specified random seed" }).waitFor();
-await page.waitForFunction(() => !document.querySelector("button").disabled, null, { timeout: 30000 });
+await page.getByText("☰ Game").waitFor();
+await openMenu();
+await page.getByRole("button", { name: "Start game with specified random seed" }).and(page.locator(":enabled")).waitFor({ timeout: 30000 });
 console.log(`loaded in ${Date.now() - t0} ms`);
 await page.fill("#seedInput", "e2e");
 await page.getByRole("button", { name: "Start game with specified random seed" }).click();
@@ -59,7 +65,8 @@ await expectText("Turn 0");
 
 await press(-4, 1);
 await expectText("Turn 1");
-await page.getByText("turn 1", { exact: true }).waitFor();
+await page.getByTestId("status").getByText('turn 1 · seed "e2e"', { exact: true }).waitFor();
+if (await page.getByTestId("menu").isVisible()) throw new Error("starting a game should close the menu");
 
 // Next to the lily pond: automatic collecting fills up on water lilies.
 await page.locator(".inventory").getByText("🌺: ☐☐").waitFor();
@@ -90,7 +97,7 @@ if ((await logText()).includes("The village has a page") || (await logText()).in
 
 // Reload: the saved game carries on at turn 2, with its log.
 await page.reload();
-await page.getByText("turn 2", { exact: true }).waitFor({ timeout: 30000 });
+await page.getByTestId("status").getByText('turn 2 · seed "e2e"', { exact: true }).waitFor({ timeout: 30000 });
 await expectText("Turn 2");
 await expectText('New game, seed "e2e"');
 if ((await page.locator("#seedInput").inputValue()) !== "e2e") throw new Error("the seed box should show the game's seed");

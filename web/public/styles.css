@@ -27,6 +27,24 @@
   justify-content: space-between;
 }
 
+/* The game menu: opens over the game, below its button. */
+.menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  background: white;
+  border: 0.1em solid;
+  padding: 0.5em;
+  white-space: nowrap;
+}
+.menu[hidden] {
+  display: none;
+}
+.menu > div + div {
+  margin-top: 0.4em;
+}
+
 .window {
   padding: 0.5em;
   border-style: solid;
