@@ -1,0 +1,105 @@
+// Headless runs: the bot plays a game per seed and reports how each ended.
+//   par run --max_interactions 0 bot/Runs          (seeds 0..19)
+//   par run --max_interactions 0 bot/Runs.Batch0   (seeds 0..4; Batch1 to Batch3 the next fives, to
+//                                                   run side by side)
+//   par run --max_interactions 0 bot/Runs.Trace    (seed 0, logging every action)
+export module Runs
+
+import {
+  @core/Bool
+  @core/Data
+  @core/Debug
+  @core/List
+  @core/Nat
+  @core/String
+  @rules/dragon/Character
+  @rules/dragon/Recipes
+  @rules/dragon/State
+  @game/dragon/Game
+  @game/dragon/Player
+  bot/Bot
+  bot/Plan
+}
+
+export {
+  dec Main : !
+  dec Batch0 : !
+  dec Batch1 : !
+  dec Batch2 : !
+  dec Batch3 : !
+  // Seed 0, logging every action and what came of it.
+  dec Trace : !
+}
+
+// How far the recipes got: `?` unknown, `d` dialect known, `c` collecting ingredients, `F` made.
+dec Stages : [List<Recipes.Recipe>] String
+def Stages = [recipes] String.Concat(List.Map(recipes, box [r] r.case {
+  .unknown _ => "?",
+  .dialect _ => "d",
+  .collecting _ => "c",
+  .finished _ => "F",
+}))
+
+dec Report : [Nat] Bot.Result
+def Report = [seed] do {
+  let (result, recipes)! = Traced(3000, Bot.SetUp(Game.NewGame(Data.ToString(seed))), .false!)
+  let ! = Debug.Log(String.Concat(*("seed ", Data.ToString(seed), ": ", Data.ToString(result), " ", Stages(recipes))))
+} in result
+
+def Main = Summary(Nat.Range(0, 20))
+def Batch0 = Summary(Nat.Range(0, 5))
+def Batch1 = Summary(Nat.Range(5, 10))
+def Batch2 = Summary(Nat.Range(10, 15))
+def Batch3 = Summary(Nat.Range(15, 20))
+
+dec Summary : [List<Nat>] !
+def Summary = [seeds] do {
+  let results = List.Map(seeds, box [seed] Report(seed))
+  let won = List.Count(results, box [r] r is .won _)
+  let dead = List.Count(results, box [r] r is .deadEnd _)
+  let turns = List.ForEach(0, results, box [acc, r] if { r is .won t => acc + t, else => acc })
+} in Debug.Log(String.Concat(*(
+  "won ", Data.ToString(won), " of ", Data.ToString(List.Length(results)),
+  ", dead ends ", Data.ToString(dead),
+  ", average winning turn ", Data.ToString(turns / Nat.Max(1, won)),
+)))
+
+
+// Plays a game as `Bot.Play` does, logging every action if `log`; gives the result and the recipes.
+dec Traced : [Nat, Game.Game, Bool] (Bot.Result, List<Recipes.Recipe>)!
+def Traced = [budget, game, log] Nat.Repeat(budget).begin.case {
+  .end! => do {
+    let (view) rest = game
+    let turn = view.turn
+    let recipes = view.recipes
+    let ! = Player.Quit((view) rest)
+  } in (.gaveUp turn, recipes)!,
+  .step more => do {
+    let (view) rest = game
+    let turn = view.turn
+  } in rest.case {
+    .won! => (.won turn, view.recipes)!,
+    .deadEnd! => (.deadEnd turn, view.recipes)!,
+    .turn t => if {
+      turn > 200 => do {
+        let ! = t.quit
+      } in (.gaveUp turn, view.recipes)!,
+      else => do {
+        let state = Plan.Known(view)
+        let (action, target, reason)! = Plan.Decide(state, view.actions)
+        let (events) game = Bot.Act(state, action, t.act)
+        let ! = if {
+          log => Debug.Log(String.Concat(*(
+            Data.ToString(turn), " ", Data.ToString(Character.InventoryOf(view.character)), " ",
+            Data.ToString(action), " -> ", Data.ToString(target), " ", Data.ToString(reason), " ", Data.ToString(events),
+          ))),
+          else => !,
+        }
+      } in more.loop,
+    },
+  },
+}
+
+def Trace = do {
+  let (result, recipes)! = Traced(3000, Bot.SetUp(Game.NewGame("0")), .true!)
+} in Debug.Log(String.Concat(*(Data.ToString(result), " ", Stages(recipes))))

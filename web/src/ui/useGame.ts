@@ -1,10 +1,11 @@
 // Runs the driver for one game and turns its requests into React state. Also keeps the game saved
 // in localStorage (the state the game hands over, and the log), and cuts the log back on undo.
 import React from "react";
+import type { Advice } from "../engine/data";
 import type { GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
 import type { SavedState } from "../engine/protocol";
-import { play, resume } from "./driver";
+import { play, resume, watch } from "./driver";
 import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
 
 export type Save = { version: 1; state: SavedState; log: string[] };
@@ -23,7 +24,11 @@ export function readSave(): Save | null {
 }
 
 // What starts a game: a new value starts a new game.
-export type Start = { kind: "new"; seed: string; n: number } | { kind: "load"; save: Save; n: number };
+export type Start =
+  | { kind: "new"; seed: string; n: number }
+  // A new game set up by the bot.
+  | { kind: "bot"; seed: string; n: number }
+  | { kind: "load"; save: Save; n: number };
 
 export type GameUi = {
   world: World | null;
@@ -32,9 +37,14 @@ export type GameUi = {
   log: string[];
   ended: "won" | "deadEnd" | null;
   error: string | null;
+  // The bot's advice for this turn, once asked for.
+  hint: Advice | null;
 };
 
-const empty: GameUi = { world: null, view: null, ask: null, log: [], ended: null, error: null };
+const empty: GameUi = { world: null, view: null, ask: null, log: [], ended: null, error: null, hint: null };
+
+// How long the bot waits between actions when it plays on its own, so that each can be followed.
+const AUTOPLAY_DELAY_MS = 350;
 
 export function useGame(program: ParProgram | null, start: Start | null, autoCollect: React.RefObject<boolean>) {
   const [ui, setUi] = React.useState<GameUi>(empty);
@@ -68,6 +78,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state, log } satisfies Save));
       },
       autoCollect: () => autoCollect.current ?? true,
+      hint: (hint) => update((u) => ({ ...u, hint })),
       ask: <S extends AskSpec>(spec: S) =>
         new Promise<Answer<S>>((resolve) => {
           const answer = (value: unknown) => {
@@ -77,7 +88,12 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
           update((u) => ({ ...u, ask: { ...spec, answer } as Ask }));
         }),
     };
-    const run = start.kind === "load" ? resume(program, start.save.state, bridge) : play(program, start.seed, bridge);
+    const run =
+      start.kind === "load"
+        ? resume(program, start.save.state, bridge)
+        : start.kind === "bot"
+          ? watch(program, start.seed, bridge)
+          : play(program, start.seed, bridge);
     run.catch((e: unknown) => {
       console.error(e);
       update((u) => ({ ...u, error: String(e) }));
@@ -99,5 +115,25 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     autoCollect.current = on;
     if (ask?.kind === "action") ask.answer({ kind: "autoCollect", on });
   };
-  return { ...ui, canUndo, undo, setAutoCollect };
+  // The bot: at a turn, it can give advice, or play one action.
+  const atTurn = ask?.kind === "action";
+  const askHint = () => {
+    if (ask?.kind === "action") ask.answer({ kind: "hint" });
+  };
+  const botStep = () => {
+    if (ask?.kind === "action") ask.answer({ kind: "bot" });
+  };
+  // Autoplay: the bot plays each turn, until switched off or the game ends.
+  const [autoplay, setAutoplay] = React.useState(false);
+  React.useEffect(() => {
+    if (!autoplay) return;
+    if (ui.ended !== null || ui.error !== null) {
+      setAutoplay(false);
+      return;
+    }
+    if (ask?.kind !== "action") return;
+    const timer = setTimeout(() => ask.answer({ kind: "bot" }), AUTOPLAY_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [autoplay, ask, ui.ended, ui.error]);
+  return { ...ui, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
 }

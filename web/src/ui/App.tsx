@@ -4,6 +4,10 @@ import Board from "./Board";
 import PromptPanel from "./PromptPanel";
 import { readSave, useGame, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
+import type { Action } from "../engine/data";
+
+// Every action is on (or with) a hex.
+const actionPos = (a: Action) => a.pos;
 
 export default function App() {
   const [program, setProgram] = React.useState<ParProgram | null>(null);
@@ -56,6 +60,28 @@ export default function App() {
           >
             Start game with random random seed
           </button>
+          <button
+            disabled={program === null}
+            onClick={() => setStart((s) => ({ kind: "bot", seed: seedInput, n: (s?.n ?? 0) + 1 }))}
+          >
+            Let the bot set up a game
+          </button>
+        </div>
+        <div>
+          <button disabled={!game.atTurn || game.autoplay} onClick={game.askHint}>
+            💡 Hint
+          </button>
+          <button disabled={!game.atTurn || game.autoplay} onClick={game.botStep}>
+            🤖 Bot: play one action
+          </button>
+          <input
+            id="autoplay"
+            type="checkbox"
+            checked={game.autoplay}
+            disabled={program === null || game.ended !== null}
+            onChange={(e) => game.setAutoplay(e.target.checked)}
+          />
+          <label htmlFor="autoplay">🤖 let the bot play</label>
         </div>
         <div>
           <button disabled={!game.canUndo} onClick={game.undo}>
@@ -82,6 +108,7 @@ export default function App() {
           artifacts={view?.character.artifacts ?? []}
           lastVisitedCave={view?.lastVisitedCave}
           ask={game.ask}
+          hint={game.hint && { action: actionPos(game.hint.action), target: game.hint.target }}
         />
         <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
           {view && (

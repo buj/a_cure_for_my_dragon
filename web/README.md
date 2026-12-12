@@ -1,6 +1,7 @@
 # The game in the browser
 
-A Vite + React app that runs the Par game (`../par`) in the browser, through the wasm host (`../host`).
+A Vite + React app that runs the Par game (`../par-app`: the game in `../par` and the bot in
+`../par-bot`) in the browser, through the wasm host (`../host`).
 
 - `src/engine/` talks to the game:
   - `par.ts` loads the wasm host and the compiled game;
@@ -17,12 +18,16 @@ A Vite + React app that runs the Par game (`../par`) in the browser, through the
   - on a turn, click a hex to move there, or long-press a hex next to you to interact with it;
   - undo (button or ctrl + z) and automatic collecting come from the Par game's transformers;
   - after every action the game is saved in localStorage (the state the game hands over, and the
-    log), and a reload carries on from there.
+    log), and a reload carries on from there;
+  - the bot (from `../par-bot`, also in Par): 💡 Hint shows what it would do (on the board and in the
+    log), 🤖 plays one action for you, "let the bot play" lets it play on its own, and "Let the bot
+    set up a game" starts a game it sets up. What it plays can be undone like anything else.
 
 There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game.
 
 ## Building
-The engine needs the `par` CLI and `wasm-bindgen`, both at the versions pinned in `../host/Cargo.toml`,
+The engine needs the `par` CLI and `wasm-bindgen`, both at the versions pinned in `../host/Cargo.toml`
+(build `par` with `../tools/par/build.sh`, which also applies a fix for the compiler's memory use),
 and a Rust toolchain with the `wasm32-unknown-unknown` target. It also checks that the generated
 protocol code is up to date.
 ```bash
@@ -58,3 +63,8 @@ npm run build && npx vite preview --port 4173
 ```bash
 node e2e/smoke.mjs
 ```
+```bash
+node e2e/bot.mjs
+```
+The second one lets the bot set up a game, asks for a hint, lets the bot play, and undoes its last
+action.

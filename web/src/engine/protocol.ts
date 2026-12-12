@@ -8,9 +8,10 @@ import * as G from "./protocol.gen";
 
 export * from "./protocol.gen";
 
-// The game as the browser plays it (`Main.Play`: the game with automatic collecting and undo).
+// The game as the browser plays it (`Main.Play`: the game with automatic collecting, undo, and the
+// bot at the player's side).
 export type Game = G.Play;
-export type Turn = G.UndoGameRestTurn;
+export type Turn = G.AssistedRestTurn;
 export type Setup = G.Pick<Position, G.Pick<Position, G.Pick<Position, G.Pick<Position, Game>>>>;
 export type CavePath<K> = G.CaveK<K>;
 
@@ -126,6 +127,11 @@ export async function step(game: Game): Promise<GameStep> {
 export async function newGame(program: ParProgram, seed: string): Promise<{ world: World; setup: Setup }> {
   const [world, setup] = await G.NewGame(program, seed).receive();
   return { world, setup };
+}
+
+// A new game that the bot sets up.
+export function botSetUp(program: ParProgram, seed: string): Game {
+  return G.BotSetUp(program, seed);
 }
 
 export function load(program: ParProgram, state: SavedState): Game {

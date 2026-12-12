@@ -7,7 +7,6 @@ import {
   @core/Option
   @core/Test
   @game/dragon/Game
-  @game/dragon/Main
   @game/dragon/Player
   @game/dragon/Transformers
   @rules/dragon/Character
@@ -81,7 +80,7 @@ def TestAutoCollect: [Test] ! = [test] do {
 } in !
 
 def TestUndoAMove: [Test] ! = [test] do {
-  let game = Main.Load(Base)
+  let game = Transformers.Undoable(Base, .true!)
   let game = Act(game, box [a] a == .move (-4, 1)!)
   // Arriving next to the lily pond collected its water lilies too (one action with the move).
   let (view) rest = game
@@ -98,12 +97,12 @@ def TestUndoAMove: [Test] ! = [test] do {
 } in !
 
 def TestSaveAndLoad: [Test] ! = [test] do {
-  let game = Act(Main.Load(Base), box [a] a == .move (-4, 1)!)
+  let game = Act(Transformers.Undoable(Base, .true!), box [a] a == .move (-4, 1)!)
   let (view) rest = game
   rest.case {
     .turn turn => {
       let (saved) game = turn.save
-      let (loaded) other = Main.Load(saved)
+      let (loaded) other = Transformers.Undoable(saved, .true!)
       test.check("the saved game loads where it was", loaded.turn == view.turn and loaded.pos == view.pos)
       test.check("with the same goods", Goods(loaded, .waterlily!) == Goods(view, .waterlily!))
       let ! = QuitPlay((loaded) other)
@@ -124,7 +123,7 @@ def TestMarketThroughTheLayers: [Test] ! = [test] do {
   // Next to the market at (-3, 6), with two honey; a trade goes through both transformers.
   let state = Standing((-3, 7)!, box [c] Character.Gain(c, Inventory.Goods(.honey!, 2)))
   let honeyForMushroom: Rules.Trade = (Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1))!
-  let (view) rest = Main.Load(state)
+  let (view) rest = Transformers.Undoable(state, .true!)
   rest.case {
     .turn turn => {
       let (_) outcome = Player.Choose(turn.act, box [a] a == .market (-3, 6)!)
@@ -162,7 +161,7 @@ def TestUndoAWin: [Test] ! = [test] do {
     .finished (fish, 3, (1, 1, 0)!)!,
     .finished (fish, 2, (1, 1, 0)!)!,
   )
-  let game = Main.Load(State.Fields(Standing((-4, 0)!, box [c] c)).setRecipes(done).state)
+  let game = Transformers.Undoable(State.Fields(Standing((-4, 0)!, box [c] c)).setRecipes(done).state, .true!)
   let (view) rest = Act(game, box [a] a == .move (-5, 0)!)
   rest.case {
     .won ending => {

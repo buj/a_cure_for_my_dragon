@@ -1,0 +1,835 @@
+// The bot's strategy: pure functions from what a player can see to what to do.
+//
+// The bot never sees the dice: it works on `Known(view)`, a state rebuilt from the game's view with
+// a fixed random generator. So everything it plans with is on the paper sheet too, and it can't
+// learn upcoming rolls by trying things out.
+//
+// How it plays, roughly as a person would:
+// - Interactions next to it don't take a turn, so it does every useful one before moving: collect,
+//   sell spare goods, buy wanted pages, translate, learn, swap pages, see Marlon.
+// - Then it heads for the best goal: its weight per turn of travel to a free hex next to it (found by
+//   a search over the board, `Distances`). In rough order of weight: home when all potions are made;
+//   Marlon when he can do something worthwhile; a sage with pages to translate or a skill to learn;
+//   a cave (rubies, and the backpack); the merchant; a market; a wanted page; goods.
+// - Every visit uses up a free hex next to what it visits, and those run out (next to Marlon and the
+//   markets most of all), so trips need to be worth it, and moves avoid ending next to Marlon, a
+//   market or a cave on the way elsewhere. Moves also keep a way onwards (the dead-end rule).
+// - Skills: Hefty Pockets first (Marlon's third recipe costs 3 rubies, more than two pockets hold),
+//   then Spelunking (caves are the best source of rubies), Negotiation (the merchant swaps pages into
+//   the dialects the recipes need) and Swift Boots.
+// - Golden Die: reroll when the result is worse than the average of what the roll could give.
+export module Plan
+
+import {
+  @core/Bool
+  @core/BoxMap
+  @core/Int
+  @core/List
+  @core/Nat
+  @core/Option
+  @rules/dragon/Character
+  @rules/dragon/Inventory
+  @rules/dragon/Pages
+  @rules/dragon/Recipes
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+  @game/dragon/Game
+}
+
+export {
+  // What the bot heads for.
+  type Reason = either {
+    .collect Types.Resource,
+    .build Types.Resource,
+    .market!,
+    .merchant!,
+    .sage!,
+    .marlon!,
+    .village!,
+    .cave!,
+    .home!,
+    .wander!,
+  }
+
+  // The action to take now, the hex the bot is heading for, and why.
+  type Advice = (Game.Action, Types.Pos, Reason)!
+
+  // Marlon's next service.
+  type MarlonStep = either { .leave!, .give Nat, .ingredients Nat, .dialect Nat }
+
+  // The state as the player sees it: the view's fields, with a fixed random generator.
+  dec Known : [Game.View] State
+
+  // What to do this turn, among the offered actions.
+  dec Decide : [State, List<Game.Action>] Advice
+
+  // For debugging: each goal with its weight and the turns to reach it.
+  dec Explain : [State] List<(Types.Pos, Nat, Reason, Option<Nat>)!>
+
+  // The setup: the starting hex, then the building sites.
+  dec ChooseStart : [World, List<Types.Pos>] Types.Pos
+  dec ChooseSite : [World, List<Types.Pos>] Types.Pos
+
+  // Where to come out of a cave or a portal: towards the next goal.
+  dec ChooseExit : [State, List<Types.Pos>] Types.Pos
+
+  dec MarketPlan : [State] List<Rules.Trade>
+  dec MerchantPlan : [State] List<(Types.Dialect, Types.Dialect)!>
+  // Pages to translate, each with the skill to learn after it, if any.
+  dec SagePlan : [State, Types.SageId] List<(Types.Dialect, Option<Types.Skill>)!>
+  dec MarlonNext : [State] MarlonStep
+  // How many of a good to give for a recipe.
+  dec GiveAmount : [State, Nat, Types.Resource] Nat
+  // In a cave: to the treasure chest (or else the second barrel).
+  dec CaveTreasure : [State] Bool
+
+  // Golden Die: whether to roll again.
+  dec RerollDialect : [State, Types.Dialect] Bool
+  dec RerollPair : [State, (Types.Resource, Types.Resource)!] Bool
+  dec RerollAmount : [State, Nat] Bool
+  dec RerollPage : [State, Pages.LostPage] Bool
+  dec RerollBarrel : [State, Inventory] Bool
+  dec RerollArtifact : [State, Types.Artifact] Bool
+
+  // The bot's copy of the state, after Marlon's services (using what the dice showed).
+  dec AfterDialect : [State, Nat, Types.Dialect] State
+  dec AfterIngredients : [State, Nat, (Types.Resource, Types.Resource)!, Nat, Nat] State
+  dec AfterGive : [State, Nat, Inventory.PerResource] State
+}
+
+// ---- What the bot knows ----
+
+def Known = [view]
+  (view.character, view.world, view.pos, view.turn, view.wheel, view.lastCave, view.recipes, view.generator, 0)!
+
+dec Inv : [State] Inventory
+def Inv = [state] Character.InventoryOf(State.Fields(state).character)
+
+dec Rubies : [State] Nat
+def Rubies = [state] Inventory.RubiesOf(Inv(state))
+
+dec Capacity : [State] Nat
+def Capacity = [state] Character.Capacity(State.Fields(state).character)
+
+dec IndexOf : [<a: data> List<a>, a] Nat
+def IndexOf = [<a: data> list, x] List.Find(List.Enumerate(list), box [(_) y] y == x).case {
+  .some(i) _ => i,
+  .none! => 0,
+}
+
+// ---- What is still needed ----
+
+// Translated pages that recipes with a known dialect still need, before their ingredients.
+dec PagesNeeded : [State, Types.Dialect] Nat
+def PagesNeeded = [state, d] List.ForEach(0, State.Fields(state).recipes, box [acc, r] if {
+  r is .dialect(x, n)! and x == d => acc + n,
+  else => acc,
+})
+
+// Held raw pages that are needed, still to be translated.
+dec Untranslated : [State, Types.Dialect] Nat
+def Untranslated = [state, d] do {
+  let inv = Inv(state)
+} in Nat.Min(Inventory.RawOf(inv, d), Nat.Max(0, PagesNeeded(state, d) - Inventory.TranslatedOf(inv, d)))
+
+// Needed pages not held at all.
+dec Shortfall : [State, Types.Dialect] Nat
+def Shortfall = [state, d] do {
+  let inv = Inv(state)
+} in Nat.Max(0, PagesNeeded(state, d) - Inventory.TranslatedOf(inv, d) - Inventory.RawOf(inv, d))
+
+// The dialects the recipes still unknown may have, and how many pages such a recipe needs at most.
+dec Possible : [State] List<Types.Dialect>
+def Possible = [state] do {
+  let (dialects, _, _)! = State.Fields(state).generator
+} in if {
+  SpecLimit(state) > 0 => dialects,
+  else => .end!,
+}
+
+dec SpecLimit : [State] Nat
+def SpecLimit = [state] List.ForEach(0, State.Fields(state).recipes, box [acc, r] if {
+  r is .unknown(n, _)! => Nat.Max(acc, n),
+  else => acc,
+})
+
+// Pages held in dialects an unknown recipe may have.
+dec SpecHeld : [State] Nat
+def SpecHeld = [state] do {
+  let inv = Inv(state)
+} in List.ForEach(0, Possible(state), box [acc, d] acc + Inventory.RawOf(inv, d) + Inventory.TranslatedOf(inv, d))
+
+// Goods the recipes being collected still need.
+dec GoodsNeeded : [State, Types.Resource] Nat
+def GoodsNeeded = [state, g] List.ForEach(0, State.Fields(state).recipes, box [acc, r] if {
+  r is .collecting(_, _, required, collected)! =>
+    acc + Nat.Max(0, Inventory.GetResource(required, g) - Inventory.GetResource(collected, g)),
+  else => acc,
+})
+
+// Goods to pay for wanted pages on sale.
+dec PagePrices : [State, Types.Resource] Nat
+def PagePrices = [state, g] List.ForEach(0, State.Fields(state).world, box [acc, (_, (_, object, _)!)!] if {
+  object is .some o and o is .village v and Pages.OnSale(v) is .some((d, good)!, price, _)!
+    and good == g and WantsPage(state, d, price) => acc + price,
+  else => acc,
+})
+
+// The skills to learn next: Hefty Pockets and Spelunking before any other.
+dec WantedSkills : [State] List<Types.Skill>
+def WantedSkills = [state] do {
+  let character = State.Fields(state).character
+  let missing: box [List<Types.Skill>] List<Types.Skill> = box [skills] List.Filter(skills, box [s] not Character.HasSkill(character, s))
+  let key: List<Types.Skill> = missing(*(.heftyPockets!, .spelunking!))
+} in if {
+  key == .end! => missing(*(.negotiation!, .swiftBoots!)),
+  else => key,
+}
+
+// Rubies kept for learning a key skill (a translation and the lesson): until the bot has Hefty
+// Pockets (Marlon's third recipe costs more than two pockets hold) and Spelunking (caves are the
+// best source of rubies), it doesn't spend its last two rubies on anything else.
+dec Reserve : [State] Nat
+def Reserve = [state] do {
+  let character = State.Fields(state).character
+} in if {
+  not Character.HasSkill(character, .heftyPockets!) or not Character.HasSkill(character, .spelunking!) => 2,
+  else => 0,
+}
+
+// Rubies still to spend: Marlon's prices, translations, and the skills wanted.
+dec RubyDemand : [State] Nat
+def RubyDemand = [state] do {
+  let inv = Inv(state)
+  let recipes = State.Fields(state).recipes
+  let prices = List.ForEach(0, recipes, box [acc, r] if { r is .unknown(_, price)! => acc + price, else => acc })
+  let unknownPages = List.ForEach(0, recipes, box [acc, r] if { r is .unknown(n, _)! => acc + n, else => acc })
+  let translations = List.ForEach(unknownPages, Types.Dialects, box [acc, d]
+    acc + Nat.Max(0, PagesNeeded(state, d) - Inventory.TranslatedOf(inv, d)))
+  let character = State.Fields(state).character
+  let skills = List.Count(*(.heftyPockets!, .spelunking!, .negotiation!, .swiftBoots!), box [s] not Character.HasSkill(character, s))
+} in prices + translations + 2 * skills
+
+// Pages held beyond what recipes with a known dialect need: what the merchant can swap.
+dec Surplus : [State] Nat
+def Surplus = [state] do {
+  let inv = Inv(state)
+} in List.ForEach(0, Types.Dialects, box [acc, d] acc + Nat.Max(0,
+  Inventory.RawOf(inv, d) + Inventory.TranslatedOf(inv, d) - PagesNeeded(state, d)))
+
+dec RawPages : [State] Nat
+def RawPages = [state] do {
+  let inv = Inv(state)
+} in List.ForEach(0, Types.Dialects, box [acc, d] acc + Inventory.RawOf(inv, d))
+
+dec TotalShortfall : [State] Nat
+def TotalShortfall = [state] List.ForEach(0, Types.Dialects, box [acc, d] acc + Shortfall(state, d))
+
+// Whether a page on sale is worth buying: in a dialect a recipe needs; with the merchant's help
+// (Negotiation), any cheap page while recipes still lack pages (the merchant swaps it for a needed one);
+// or, while recipes are still unknown, a cheap one in a dialect they may have.
+dec WantsPage : [State, Types.Dialect, Nat] Bool
+def WantsPage = [state, d, price] if {
+  Inventory.PageRoom(Inv(state), d) == 0 => .false!,
+  Shortfall(state, d) > 0 => .true!,
+  // A sage teaches only after translating a page: one to learn a key skill with.
+  Reserve(state) > 0 and price <= 1 and RawPages(state) == 0 => .true!,
+  Character.HasSkill(State.Fields(state).character, .negotiation!) and price <= 1 and TotalShortfall(state) > Surplus(state) => .true!,
+  List.Contains(Possible(state), d) and price <= 1 and SpecHeld(state) <= SpecLimit(state) => .true!,
+  else => .false!,
+}
+
+// ---- The board ----
+
+type Board = BoxMap<Types.Pos, World.Cell>
+type Field = BoxMap<Types.Pos, Nat>
+
+dec BoardOf : [World] Board
+def BoardOf = [world] BoxMap.FromList(List.Map(world, box [(p, c)!] (p) c))
+
+// Steps from the nearest source to each hex reachable through `passable` hexes (sources at 0),
+// up to `steps` steps away.
+dec Within : [Board, List<Types.Pos>, Nat, box [World.Cell] Bool] Field
+def Within = [board, sources, steps, passable] do {
+  let dist = List.ForEach(BoxMap.New(type Types.Pos, type Nat), sources, box [m, p] m.put(p, 0))
+  let frontier = sources
+  let d: Nat = 0
+} in Nat.Repeat(steps).begin.case {
+  .end! => dist,
+  .step more => do {
+    let d = d + 1
+    let candidates = List.FlatMap(frontier, box [p] List.Filter(Types.Adjacent(p), box [q] if {
+      board.get(q) is .some cell => passable(cell),
+      else => .false!,
+    }))
+    let none: List<Types.Pos> = .end!
+    let (dist, fresh)! = List.ForEach((dist, none)!, candidates, box [(dist, fresh)!, q] if {
+      dist.get(q) is .none! => (dist.put(q, d), .item(q) fresh)!,
+      else => (dist, fresh)!,
+    })
+    let frontier = fresh
+  } in more.loop,
+}
+
+dec Distances : [Board, List<Types.Pos>, box [World.Cell] Bool] Field
+def Distances = [board, sources, passable] Within(board, sources, 80, passable)
+
+dec Passable : [Character] box [World.Cell] Bool
+def Passable = [character] box [cell] Character.CanTraverse(character, cell)
+
+// Free hexes next to `p` where the character can end a move.
+dec Stands : [Board, Character, Types.Pos] List<Types.Pos>
+def Stands = [board, character, p] List.Filter(Types.Adjacent(p), box [q] if {
+  board.get(q) is .some cell => World.IsFree(cell) and Character.CanTraverse(character, cell),
+  else => .false!,
+})
+
+// Where the character could move next from `p` (free hexes within a move).
+dec Onward : [Board, Character, Types.Pos] Nat
+def Onward = [board, character, p] do {
+  let near = Within(board, *(p), Character.Speed(character), Passable(character))
+} in List.Count(near.keys, box [q] if {
+  q != p and board.get(q) is .some cell => World.IsFree(cell),
+  else => .false!,
+})
+
+// The free hexes one move from `p` (not counting `except`).
+dec NextStops : [Board, Character, Types.Pos, List<Types.Pos>] List<Types.Pos>
+def NextStops = [board, character, p, except] do {
+  let near = Within(board, *(p), Character.Speed(character), Passable(character))
+} in List.Filter(near.keys, box [q] if {
+  q != p and not List.Contains(except, q) and board.get(q) is .some cell => World.IsFree(cell),
+  else => .false!,
+})
+
+// After moving to `p`: how many next moves leave a move after them. (Each move must end on a free
+// hex, so a crowded part of the board can close in: the dead-end rule.)
+dec Escapes : [Board, Character, Types.Pos] Nat
+def Escapes = [board, character, p] List.Count(NextStops(board, character, p, .end!), box [q]
+  NextStops(board, character, q, *(p)) != .end!)
+
+// Turns to reach the nearest of `stands`.
+dec TurnsTo : [Field, List<Types.Pos>, Nat] Option<Nat>
+def TurnsTo = [field, stands, speed] List.Min(List.FilterMap(stands, box [s]
+  field.get(s)->Option.Map(box [d] Nat.Max(0, d + speed - 1) / speed)))
+
+dec HexDistance : [Types.Pos, Types.Pos] Nat
+def HexDistance = [(x1, y1)!, (x2, y2)!] do {
+  let dx = x2 - x1
+  let dy = y2 - y1
+} in if {
+  dx * dy >= 0 => Nat.Max(Int.Abs(dx), Int.Abs(dy)),
+  else => Int.Abs(dx) + Int.Abs(dy),
+}
+
+dec Where : [World, box [Option<World.Object>] Bool] List<Types.Pos>
+def Where = [world, what] World.Positions(world, box [(_, object, _)!] what(object))
+
+dec Nearest : [Types.Pos, List<Types.Pos>] Nat
+def Nearest = [p, targets] List.Min(List.Map(targets, box [t] HexDistance(p, t)))->Util.OrElse(0)
+
+// ---- Setting up ----
+
+def ChooseStart = [world, options] do {
+  let marlon = Where(world, box [o] o == .some .marlon!)
+} in List.MinBy(options, box [p] Nearest(p, marlon))->Util.OrElse((0, 0)!)
+
+// Close to a market (which turns goods into rubies) and to Marlon (who takes the ingredients), and
+// not next to a cave (collecting there would use up the hexes from which the cave is entered).
+def ChooseSite = [world, options] do {
+  let marlon = Where(world, box [o] o == .some .marlon!)
+  let markets = Where(world, box [o] o == .some .market!)
+  let caves = Where(world, box [o] o == .some .cave!)
+} in List.MinBy(options, box [p] do {
+  let nearCave = if { Nearest(p, caves) <= 2 => 6, else => 0 }
+} in 2 * Nearest(p, markets) + Nearest(p, marlon) + nearCave)->Util.OrElse((0, 0)!)
+
+// ---- Plans for the interactions ----
+
+// Applies the offered step that gains most, while one gains anything (at most `steps` times).
+dec Greedy : [State, Nat, <m: data> box [State] List<m>, box [State, m] Option<(Int) State>] List<m>
+def Greedy = [state, steps, <m: data> offers, apply] do {
+  let plan: List<m> = .end!
+} in Nat.Repeat(steps).begin.case {
+  .end! => List.Reverse(plan),
+  .step more => do {
+    let tried = List.FilterMap(offers(state), box [m] apply(state, m)->Option.Map(box [(gain) next] (gain, m, next)!))
+  } in if {
+    List.MaxBy(tried, box [(gain, _, _)!] gain) is .some(gain, m, next)! and gain > 0 => do {
+      let plan = .item(m) plan
+      let state = next
+    } in more.loop,
+    else => List.Reverse(plan),
+  },
+}
+
+// Market: a ruby (while rubies are needed) is worth more than two spare goods, and goods a recipe
+// or a wanted page takes (`need`, per good) are worth more than a ruby's half.
+dec MarketValue : [Nat, Inventory.PerResource, Inventory] Nat
+def MarketValue = [rubyWorth, need, (rubies, goods, _, _)!] rubies * rubyWorth + List.ForEach(0, Types.Resources, box [acc, r] do {
+  let held = Inventory.GetResource(goods, r)
+  let used = Nat.Min(held, Inventory.GetResource(need, r))
+} in acc + used * 9 + Nat.Max(0, held - used) * 3)
+
+dec Trades : [Character] List<Rules.Trade>
+def Trades = [character]
+  List.FlatMap(*(.goodForGood!, .rubyForGoods!, .goodsForRuby!), box [kind] Rules.MarketTrades(character, kind))
+
+def MarketPlan = [state] do {
+  let rubyWorth = if { RubyDemand(state) > Rubies(state) => 8, else => 1 }
+  let need = List.ForEach(Inventory.NoResources, Types.Resources, box [acc, r]
+    Inventory.SetResource(acc, r, GoodsNeeded(state, r) + PagePrices(state, r)))
+  let value: box [State] Nat = box [s] MarketValue(rubyWorth, need, Inv(s))
+} in Greedy(state, 8, box [s] Trades(State.Fields(s).character), box [s, trade]
+  Rules.ApplyTrade(s, trade)->Option.Map(box [next] (value(next) - value(s)) next))
+
+// Pages: those in a dialect a recipe needs, and a few in dialects unknown recipes may have.
+dec PageValue : [State, Inventory] Nat
+def PageValue = [state, (_, _, raw, translated)!] do {
+  let possible = Possible(state)
+  let (known, spec)! = List.ForEach((0, 0)!, Types.Dialects, box [(acc, spec)!, d] do {
+    let t = Inventory.GetDialect(translated, d)
+    let held = t + Inventory.GetDialect(raw, d)
+    let need = PagesNeeded(state, d)
+    let extra = if { List.Contains(possible, d) => Nat.Min(Nat.Max(0, held - need), SpecLimit(state)), else => 0 }
+  } in (acc + Nat.Min(held, need) * 10 + Nat.Min(t, need) * 3, spec + extra)!)
+} in known + Nat.Min(spec, SpecLimit(state) + 1) * 3
+
+dec Swaps : [Character] List<(Types.Dialect, Types.Dialect)!>
+def Swaps = [character] if {
+  Rules.CanUseMerchant(character) => List.FlatMap(Rules.MerchantTakes(character), box [give]
+    List.Map(Rules.MerchantGives(character, give), box [get] (give, get)!)),
+  else => .end!,
+}
+
+def MerchantPlan = [state] Greedy(state, 4, box [s] Swaps(State.Fields(s).character), box [s, (give, get)!]
+  Rules.MerchantTrade(s, give, get)->Option.Map(box [next] (PageValue(state, Inv(next)) - PageValue(state, Inv(s))) next))
+
+// Translates the needed pages (as rubies allow), and learns the skill wanted here, translating
+// some other page for it if need be (a sage teaches after a translation).
+def SagePlan = [state, sage] do {
+  let inv = Inv(state)
+  let skill = List.Find(WantedSkills(state), box [s] List.Contains(Types.SageSkills(sage), s))
+  let needed = List.FlatMap(Types.Dialects, box [d] List.Map(Nat.Range(0, Untranslated(state, d)), box [_] d))
+  let others = List.Filter(Types.Dialects, box [d] Inventory.RawOf(inv, d) > Untranslated(state, d))
+  let order = if {
+    skill is .some _ and needed == .end! => List.Take(others, 1),
+    else => needed,
+  }
+  // Without a key skill to learn here, the reserve isn't spent on translations.
+  let key = List.Any(*(.heftyPockets!, .spelunking!), box [k] skill == .some k)
+  let reserve = if { key => 0, else => Reserve(state) }
+  let none: List<(Types.Dialect, Option<Types.Skill>)!> = .end!
+  let (steps, _, _)! = List.ForEach((none, Rubies(state), skill)!, order, box [(steps, rubies, skill)!, d] if {
+    rubies >= 2 and skill is .some s => (.item((d, .some s)!) steps, Nat.Max(0, rubies - 2), .none!)!,
+    rubies >= 1 + reserve => (.item((d, .none!)!) steps, Nat.Max(0, rubies - 1), skill)!,
+    else => (steps, rubies, skill)!,
+  })
+} in List.Reverse(steps)
+
+// ---- Marlon ----
+
+// How many goods of `inventory` a recipe still takes.
+dec Givable : [Inventory, Inventory.PerResource, Inventory.PerResource] Nat
+def Givable = [inventory, required, collected] List.ForEach(0, Types.Resources, box [acc, r]
+  acc + Nat.Min(Inventory.GoodsOf(inventory, r), Nat.Max(0, Inventory.GetResource(required, r) - Inventory.GetResource(collected, r))))
+
+dec Finishes : [Inventory, Inventory.PerResource, Inventory.PerResource] Bool
+def Finishes = [inventory, required, collected] List.All(Types.Resources, box [r]
+  Inventory.GoodsOf(inventory, r) + Inventory.GetResource(collected, r) >= Inventory.GetResource(required, r))
+
+dec FirstIndex : [List<Recipes.Recipe>, box [Recipes.Recipe] Bool] Option<Nat>
+def FirstIndex = [recipes, where] List.Find(List.Enumerate(recipes), box [(_) r] where(r))->Option.Map(box [(i) _] i)
+
+def MarlonNext = [state] do {
+  let inv = Inv(state)
+  let recipes = State.Fields(state).recipes
+  let rubies = Inventory.RubiesOf(inv)
+} in if {
+  FirstIndex(recipes, box [r] if {
+    r is .collecting(_, _, required, collected)! => Givable(inv, required, collected) > 0,
+    else => .false!,
+  }) is .some i => .give i,
+  FirstIndex(recipes, box [r] if {
+    r is .dialect(d, n)! => Inventory.TranslatedOf(inv, d) >= n,
+    else => .false!,
+  }) is .some i => .ingredients i,
+  FirstIndex(recipes, box [r] if {
+    r is .unknown(_, price)! => rubies >= RevealCost(state, price),
+    else => .false!,
+  }) is .some i => .dialect i,
+  else => .leave!,
+}
+
+// Rubies needed before revealing a dialect: its price, keeping the reserve unless it's the cheapest.
+dec RevealCost : [State, Nat] Nat
+def RevealCost = [state, price] if {
+  price <= 1 => price,
+  else => price + Reserve(state),
+}
+
+// Whether a trip to Marlon is worth it: revealing something, or giving a good share of what a recipe
+// needs (or all it still needs).
+dec MarlonWeight : [State] Nat
+def MarlonWeight = [state] do {
+  let inv = Inv(state)
+  let recipes = State.Fields(state).recipes
+  let finishing = List.Any(recipes, box [r] if {
+    r is .collecting(_, _, required, collected)! => Givable(inv, required, collected) > 0 and Finishes(inv, required, collected),
+    else => .false!,
+  })
+  let giving = List.ForEach(0, recipes, box [acc, r] if {
+    r is .collecting(_, _, required, collected)! => acc + Givable(inv, required, collected),
+    else => acc,
+  })
+} in MarlonNext(state).case {
+  .leave! => 0,
+  .ingredients _ => 100,
+  .dialect _ => 85,
+  .give _ => if {
+    finishing => 95,
+    giving >= Capacity(state) => 70,
+    else => 0,
+  },
+}
+
+def GiveAmount = [state, index, r] do {
+  let inv = Inv(state)
+} in if {
+  State.Fields(state).recipes->List.Drop(index)->List.First is .some recipe and recipe is .collecting(_, _, required, collected)! =>
+    Nat.Min(Inventory.GoodsOf(inv, r), Nat.Max(0, Inventory.GetResource(required, r) - Inventory.GetResource(collected, r))),
+  else => 0,
+}
+
+def AfterDialect = [state, index, d] do {
+  let (dialects, _, _)! = State.Fields(state).generator
+} in Rules.RevealDialect(state, index, IndexOf(dialects, d))->Util.OrElse(state)
+
+def AfterIngredients = [state, index, pair, first, second] do {
+  let (_, pairs, amounts)! = State.Fields(state).generator
+  let firstIndex = IndexOf(amounts, first)
+  let none: List<Nat> = .end!
+  let rest = Util.TakeAt(amounts, firstIndex)->Option.Map(box [(_) rest] rest)->Util.OrElse(none)
+} in Rules.RevealIngredients(state, index, IndexOf(pairs, pair), firstIndex, IndexOf(rest, second))->Util.OrElse(state)
+
+def AfterGive = [state, index, offered] Rules.Contribute(state, index, offered)->Util.OrElse(state)
+
+// ---- Villages and caves ----
+
+dec VillageWeight : [State, Types.Pos] Nat
+def VillageWeight = [state, p] do {
+  let (pages, _)! = State.Fields(state).wheel
+  let inv = Inv(state)
+} in Rules.VillageAt(state, p).case {
+  .none! => 0,
+  .some village => if {
+    Pages.NeedsReveal(village) => if { pages == .end! => 0, else => 25 },
+    Pages.OnSale(village) is .some((d, good)!, price, _)! and WantsPage(state, d, price)
+      and Inventory.GoodsOf(inv, good) >= price => if {
+      Shortfall(state, d) > 0 => 60,
+      TotalShortfall(state) > Surplus(state) => 50,
+      else => 35,
+    },
+    else => 0,
+  },
+}
+
+// What a barrel is worth: its rubies (as many as fit), and a little for goods.
+dec BarrelWorth : [State, Inventory] Nat
+def BarrelWorth = [state, barrel] do {
+  let after = Inv(Rules.Gain(state, barrel))
+  let (_, goods, _, _)! = barrel
+  let (g1, g2, g3)! = goods
+} in Nat.Max(0, Inventory.RubiesOf(after) - Rubies(state)) * 4 + g1 + g2 + g3
+
+dec ArtifactWorth : [Types.Artifact] Nat
+def ArtifactWorth = [artifact] artifact.case {
+  .leatherBackpack! => 12,
+  .portalStone! => 4,
+  .goldenDie! => 3,
+}
+
+dec AverageBarrel : [State] Nat
+def AverageBarrel = [state] List.ForEach(0, Rules.Barrels, box [acc, b] acc + BarrelWorth(state, b)) / Nat.Max(1, List.Length(Rules.Barrels))
+
+dec AverageTreasure : [State] Nat
+def AverageTreasure = [state] do {
+  let treasures = Rules.Treasures(State.Fields(state).character)
+} in List.ForEach(0, treasures, box [acc, a] acc + ArtifactWorth(a)) / Nat.Max(1, List.Length(treasures))
+
+def CaveTreasure = [state] List.Contains(Rules.Treasures(State.Fields(state).character), .leatherBackpack!)
+
+dec CaveWeight : [State, Types.Pos] Nat
+def CaveWeight = [state, p] if {
+  not Rules.CanEnterCave(state, p) => 0,
+  Capacity(state) >= Rubies(state) + 2 and RubyDemand(state) > Rubies(state) => 75,
+  List.Contains(Rules.Treasures(State.Fields(state).character), .leatherBackpack!) => 60,
+  else => 0,
+}
+
+// ---- Golden Die ----
+
+def RerollDialect = [state, d] do {
+  let inv = Inv(state)
+  let (dialects, _, _)! = State.Fields(state).generator
+  let held: box [Types.Dialect] Nat = box [x] Inventory.RawOf(inv, x) + Inventory.TranslatedOf(inv, x)
+  let total = List.ForEach(0, dialects, box [acc, x] acc + held(x))
+} in held(d) * List.Length(dialects) < total
+
+def RerollPair = [state, pair] do {
+  let inv = Inv(state)
+  let (_, pairs, _)! = State.Fields(state).generator
+  let held: box [(Types.Resource, Types.Resource)!] Nat = box [(a, b)!] Inventory.GoodsOf(inv, a) + Inventory.GoodsOf(inv, b)
+  let total = List.ForEach(0, pairs, box [acc, p] acc + held(p))
+} in held(pair) * List.Length(pairs) < total
+
+def RerollAmount = [state, amount] do {
+  let (_, _, amounts)! = State.Fields(state).generator
+  let total = List.ForEach(0, amounts, box [acc, a] acc + a)
+} in amount * List.Length(amounts) > total
+
+def RerollPage = [state, (d, _)!] not WantsPage(state, d, 1)
+
+def RerollBarrel = [state, barrel] BarrelWorth(state, barrel) < AverageBarrel(state)
+
+def RerollArtifact = [state, artifact] ArtifactWorth(artifact) < AverageTreasure(state)
+
+// ---- Choosing a goal ----
+
+// (hex, weight of a trip there, weight when it's next to the bot, why, extra turns it takes)
+type Goal = (Types.Pos, Nat, Nat, Reason, Nat)!
+
+dec Goal : [Types.Pos, Nat, Reason, Nat] Goal
+def Goal = [p, weight, reason, extra] (p, weight, weight, reason, extra)!
+
+// How much collecting a good is wanted: for a recipe or a needed page, else to sell.
+dec CollectWeight : [State, Types.Resource] Nat
+def CollectWeight = [state, r] do {
+  let held = Inventory.GoodsOf(Inv(state), r)
+  let capacity = Capacity(state)
+  let room = Nat.Max(0, capacity - held)
+  let base = if {
+    GoodsNeeded(state, r) + PagePrices(state, r) > held => 55,
+    // To sell: only while there's room for the rubies.
+    RubyDemand(state) > Rubies(state) and Rubies(state) < capacity => 30,
+    else => 6,
+  }
+} in base * room / Nat.Max(1, capacity)
+
+// Each goal, with its weight (0 if nothing is to be gained there now).
+dec Goals : [State] List<Goal>
+def Goals = [state] do {
+  let market = MarketWeight(state)
+  let merchant = List.Length(MerchantPlan(state))
+  let marlon = MarlonWeight(state)
+} in List.FilterMap(State.Fields(state).world, box [(p, (_, object, _)!)!] object.case {
+  .none! => .none!,
+  .some o => o.case {
+    .production r => do {
+      let room = Nat.Max(0, Capacity(state) - Inventory.GoodsOf(Inv(state), r))
+      let weight = CollectWeight(state, r)
+      // A trip should be worth it; next to the bot, collecting is free.
+      let trip = if { room >= 2 => weight, else => 0 }
+      let here = if { room == 0 => 0, else => Nat.Max(10, weight) }
+    } in .some (p, trip, here, .collect r, 0)!,
+    .market! => .some (p, market, if { MarketPlan(state) == .end! => 0, else => 40 }, .market!, 0)!,
+    .merchant! => .some Goal(p, if { merchant == 0 => 0, else => Nat.Min(80, 50 + 10 * merchant) }, .merchant!, 0),
+    .sage id => .some Goal(p, SageWeight(state, id), .sage!, 0),
+    .marlon! => .some Goal(p, marlon, .marlon!, 0),
+    .village _ => .some Goal(p, VillageWeight(state, p), .village!, 0),
+    .cave! => .some Goal(p, CaveWeight(state, p), .cave!, 3),
+    .portal! => .none!,
+    .visited _ => .none!,
+  },
+})
+
+// A trip to a market should fill the rubies (or buy goods a recipe takes): its free hexes run out.
+dec MarketWeight : [State] Nat
+def MarketWeight = [state] do {
+  let after = List.ForEach(state, MarketPlan(state), box [s, t] Rules.ApplyTrade(s, t)->Util.OrElse(s))
+  let gained = Nat.Max(0, Rubies(after) - Rubies(state))
+  let room = Nat.Max(0, Capacity(state) - Rubies(state))
+  let wanted: box [State] Nat = box [s] List.ForEach(0, Types.Resources, box [acc, r]
+    acc + Nat.Min(Inventory.GoodsOf(Inv(s), r), GoodsNeeded(state, r)))
+  let bought = Nat.Max(0, wanted(after) - wanted(state))
+} in if {
+  gained >= Nat.Min(2, room) and gained > 0 => Nat.Min(85, 30 + 15 * gained + 10 * bought),
+  bought > 0 => Nat.Min(85, 40 + 10 * bought),
+  else => 0,
+}
+
+// Building a production building next to the bot, when no building for the good can still be
+// reached soon: if a recipe needs the good, or (with rubies to spare) to sell it. Every building
+// adds free hexes to collect from.
+dec BuildWeight : [State, Types.Resource, box [Types.Pos] Option<Nat>] Nat
+def BuildWeight = [state, r, turnsTo] do {
+  let world = State.Fields(state).world
+  let near: box [box [Option<World.Object>] Bool] Bool = box [what] List.Any(Where(world, what), box [b] turnsTo(b) is .some t and t <= 2)
+  let rubies = Rubies(state)
+  let room = Nat.Max(0, Capacity(state) - Inventory.GoodsOf(Inv(state), r))
+} in if {
+  room < 2 or near(box [o] o == .some .production r) => 0,
+  GoodsNeeded(state, r) > Inventory.GoodsOf(Inv(state), r) and rubies >= 1 + Reserve(state) => 60,
+  rubies >= 2 + Reserve(state) and Capacity(state) >= 3 and RubyDemand(state) > rubies
+    and not near(box [o] if { o is .some p and p is .production _ => .true!, else => .false! }) => 45,
+  else => 0,
+}
+
+dec SageWeight : [State, Types.SageId] Nat
+def SageWeight = [state, sage] do {
+  let plan = SagePlan(state, sage)
+  let learns = List.Count(plan, box [(_, learn)!] learn is .some _)
+} in if {
+  plan == .end! => 0,
+  else => Nat.Min(95, 30 + 15 * List.Length(plan) + 30 * learns),
+}
+
+// Value per turn it takes (scaled), counting the turn of the interaction itself.
+dec Score : [Nat, Nat] Nat
+def Score = [weight, turns] weight * 100 / Nat.Max(1, turns + 1)
+
+// The hex an interaction is with.
+dec ActionPos : [Game.Action] Option<Types.Pos>
+def ActionPos = [action] action.case {
+  .move _ => .none!,
+  .collect(p, _)! => .some p,
+  .build(p, _)! => .some p,
+  .market p => .some p,
+  .merchant p => .some p,
+  .sage(p, _)! => .some p,
+  .marlon p => .some p,
+  .village p => .some p,
+  .cave p => .some p,
+  .portal p => .some p,
+}
+
+// The best goal: its hex, the hexes to head for, why, and the action to take now if it's here.
+type Heading = (Types.Pos, List<Types.Pos>, Reason, Option<Game.Action>)!
+
+dec Best : [State, List<Game.Action>] Option<Heading>
+def Best = [state, actions] do {
+  let f = State.Fields(state)
+  let character = f.character
+  let board = BoardOf(f.world)
+  let speed = Character.Speed(character)
+  let here = Distances(board, *(f.pos), Passable(character))
+  let home = World.Positions(f.world, box [(_, _, start)!] start == .chosen!)
+  let turnsTo: box [Types.Pos] Option<Nat> = box [p] TurnsTo(here, Stands(board, character, p), speed)
+  let goals = List.FilterMap(Goals(state), box [(p, trip, near, reason, extra)!] do {
+    let local = List.Find(actions, box [a] ActionPos(a) == .some p)
+    let stands = Stands(board, character, p)
+  } in if {
+    local is .some _ and near > 0 => .some (Score(near, extra), (p, stands, reason, local)!)!,
+    local is .some _ => .none!,
+    trip == 0 => .none!,
+    TurnsTo(here, stands, speed) is .some t => .some (Score(trip, t + extra), (p, stands, reason, local)!)!,
+    else => .none!,
+  })
+  let builds: List<(Nat, Heading)!> = List.FilterMap(actions, box [a] if {
+    a is .build(p, r)! and BuildWeight(state, r, turnsTo) > 0 => do {
+      let none: List<Types.Pos> = .end!
+    } in .some (Score(BuildWeight(state, r, turnsTo), 0), (p, none, .build r, .some a)!)!,
+    else => .none!,
+  })
+  let scored = Util.Append(builds, goals)
+  // Interactions here take no turn: do them first (but a cave takes turns).
+  let free = List.Filter(scored, box [(_, (_, _, reason, local)!)!] local is .some _ and reason != .cave!)
+  let best: box [List<(Nat, Heading)!>] Option<Heading> = box [list] List.MaxBy(list, box [(score, _)!] score)->Option.Map(box [(_, heading)!] heading)
+} in if {
+  Recipes.AllFinished(f.recipes) and home is .item(h) _ =>
+    .some (h, *(h), .home!, List.Find(actions, box [a] a == .move h))!,
+  best(free) is .some heading => .some heading,
+  else => best(scored),
+}
+
+// The move that leaves the fewest turns to `stands`; among those, the fewest steps, then not using
+// up a free hex next to Marlon, a market or a cave on the way elsewhere, and keeping room around.
+// Each move must end on a free hex, so a crowded part of the board can close in (the dead-end
+// rule): it takes the first such move that leaves a few ways on after the next move, else one
+// that leaves any, else the first.
+dec Toward : [State, List<Game.Action>, List<Types.Pos>] Option<Game.Action>
+def Toward = [state, actions, stands] do {
+  let f = State.Fields(state)
+  let character = f.character
+  let speed = Character.Speed(character)
+  let board = BoardOf(f.world)
+  let field = Distances(board, stands, Passable(character))
+  let moves = List.FilterMap(actions, box [a] if { a is .move q => .some q, else => .none! })
+  let ranked = List.SortBy(moves, box [q] do {
+    let steps = field.get(q)->Util.OrElse(1000)
+    let turns = Nat.Max(0, steps + speed - 1) / speed
+    let crowding = if {
+      List.Contains(stands, q) => 0,
+      else => List.ForEach(0, Types.Adjacent(q), box [acc, n] acc + Crowding(board.get(n))),
+    }
+  } in turns * 1000 + steps * 10 + crowding + Nat.Max(0, 7 - List.Length(Stands(board, character, q))))
+  let safe: box [Nat] Option<Types.Pos> = box [enough] List.Find(ranked, box [q] Escapes(board, character, q) >= enough)
+  let pick: Option<Types.Pos> = if {
+    safe(3) is .some q => .some q,
+    safe(1) is .some q => .some q,
+    else => List.First(ranked),
+  }
+} in pick->Option.Map(box [q] .move q)
+
+// Where there's most room to move on from.
+dec Roomiest : [State, List<Game.Action>] Option<Game.Action>
+def Roomiest = [state, actions] do {
+  let character = State.Fields(state).character
+  let board = BoardOf(State.Fields(state).world)
+} in List.MaxBy(List.Filter(actions, box [a] a is .move _), box [a] if {
+  a is .move q => Onward(board, character, q),
+  else => 0,
+})
+
+// What ending a move next to a cell costs, when that's not where the bot is heading: a free hex
+// next to it is used up.
+dec Crowding : [Option<World.Cell>] Nat
+def Crowding = [cell] if {
+  cell is .some(_, object, _)! and object is .some o => o.case {
+    .marlon! => 40,
+    .market! => 20,
+    .cave! => 15,
+    .production _ => 4,
+    .sage _ => 4,
+    .merchant! => 2,
+    .village _ => 0,
+    .portal! => 0,
+    .visited _ => 0,
+  },
+  else => 0,
+}
+
+def Decide = [state, actions] do {
+  let pos = State.Fields(state).pos
+  let fallback = List.Find(actions, box [a] a is .cave _ or a is .portal _)
+    ->Util.OrElse(List.First(actions)->Util.OrElse(.move pos))
+} in Best(state, actions).case {
+  .some(p, stands, reason, local)! => local.case {
+    .some action => (action, p, reason)!,
+    .none! => (Toward(state, actions, stands)->Util.OrElse(fallback), p, reason)!,
+  },
+  // Nothing worth a trip: go where there's most room.
+  .none! => (Roomiest(state, actions)->Util.OrElse(fallback), pos, .wander!)!,
+}
+
+def ChooseExit = [state, exits] do {
+  let character = State.Fields(state).character
+  let board = BoardOf(State.Fields(state).world)
+  let first = List.First(exits)->Util.OrElse(State.Fields(state).pos)
+} in Best(state, .end!).case {
+  .some(_, stands, _, _)! => do {
+    let field = Distances(board, stands, Passable(character))
+  } in List.MinBy(exits, box [q] field.get(q)->Util.OrElse(1000))->Util.OrElse(first),
+  .none! => first,
+}
+
+def Explain = [state] do {
+  let f = State.Fields(state)
+  let character = f.character
+  let board = BoardOf(f.world)
+  let here = Distances(board, *(f.pos), Passable(character))
+} in List.Map(Goals(state), box [(p, weight, _, reason, _)!]
+  (p, weight, reason, TurnsTo(here, Stands(board, character, p), Character.Speed(character)))!)
