@@ -1,5 +1,6 @@
 node_modules
 dist
-public/dragon.pvm
+src/engine/dragon.pvm
+e2e-bot.png
 src/engine/host
 e2e-smoke.png

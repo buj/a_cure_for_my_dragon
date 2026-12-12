@@ -29,7 +29,7 @@ let program: ParProgram;
 beforeAll(() => {
   program = loadProgramSync(
     readFileSync(new URL("./host/dragon_host_bg.wasm", import.meta.url)),
-    readFileSync(new URL("../../public/dragon.pvm", import.meta.url))
+    readFileSync(new URL("./dragon.pvm", import.meta.url))
   );
 });
 

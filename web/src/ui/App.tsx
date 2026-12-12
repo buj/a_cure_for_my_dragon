@@ -1,5 +1,8 @@
 import React from "react";
 import { loadProgram, type ParProgram } from "../engine/par";
+// Imported, so that the build names it by its content: a new deploy can't be mixed with a cached
+// copy of an older compiled game (whose protocol the new code doesn't match).
+import pvmUrl from "../engine/dragon.pvm?url";
 import Board from "./Board";
 import PromptPanel from "./PromptPanel";
 import { readSave, useGame, type Start } from "./useGame";
@@ -14,7 +17,7 @@ export default function App() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
   React.useEffect(() => {
-    loadProgram(`${import.meta.env.BASE_URL}dragon.pvm`).then(
+    loadProgram(pvmUrl).then(
       (p) => {
         setProgram(p);
         // Carry on with the saved game, if there is one.
