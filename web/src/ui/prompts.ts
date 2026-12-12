@@ -1,5 +1,5 @@
 // What the game is currently waiting for from the player, as the UI sees it.
-import type { Action } from "../engine/data";
+import type { Action, Advice } from "../engine/data";
 import type { GameView, Position, World } from "../engine/model";
 import type { SavedState } from "../engine/protocol";
 
@@ -15,7 +15,13 @@ export type AskSpec =
   // Press one of some buttons; answers the index of the button pressed.
   | { kind: "buttons"; text: string; options: string[] };
 
-export type TurnAnswer = { kind: "action"; action: Action } | { kind: "undo" } | { kind: "autoCollect"; on: boolean };
+export type TurnAnswer =
+  | { kind: "action"; action: Action }
+  | { kind: "undo" }
+  | { kind: "autoCollect"; on: boolean }
+  // Let the bot play one action, or ask it what it would do.
+  | { kind: "bot" }
+  | { kind: "hint" };
 
 export type Answer<S extends AskSpec> = S extends { kind: "positions" }
   ? Position
@@ -46,4 +52,6 @@ export interface Bridge {
   saved(state: SavedState): void;
   // Whether automatic collecting should be on.
   autoCollect(): boolean;
+  // The bot's advice for this turn (null once something is done).
+  hint(advice: Advice | null): void;
 }

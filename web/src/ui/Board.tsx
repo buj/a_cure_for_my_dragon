@@ -133,8 +133,10 @@ export default function Board(props: {
   artifacts: Artifact[];
   lastVisitedCave?: Position;
   ask: Ask | null;
+  // The bot's advice: the hex of the action it would take, and where it's heading.
+  hint?: { action: Position; target: Position } | null;
 }) {
-  const { world, turn, pos, artifacts, lastVisitedCave, ask } = props;
+  const { world, turn, pos, artifacts, lastVisitedCave, ask, hint } = props;
   const svgRef = React.useRef<SVGSVGElement>(null);
   const pressStart = React.useRef(0);
   const [hover, setHover] = React.useState<Position | null>(null);
@@ -182,6 +184,12 @@ export default function Board(props: {
         const c = centerOf(p);
         return <circle key={`${p.x},${p.y}`} r={hexRadius * 0.666} fill="#008800" opacity="0.3333" cx={c.x} cy={c.y} />;
       })}
+      {hint && (
+        <g data-testid="hint">
+          <circle r={hexRadius * 0.8} fill="#ffaa00" opacity="0.5" cx={centerOf(hint.action).x} cy={centerOf(hint.action).y} />
+          <circle r={hexRadius} fill="none" strokeWidth="4" strokeDasharray="6 4" stroke="#ff8800" cx={centerOf(hint.target).x} cy={centerOf(hint.target).y} />
+        </g>
+      )}
       {hover && (
         <circle r={hexRadius} fill="none" strokeWidth="3" stroke="#008800" cx={centerOf(hover).x} cy={centerOf(hover).y} />
       )}

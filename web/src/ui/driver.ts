@@ -3,6 +3,7 @@
 // what happens. Every branch here is a branch of the Par session type.
 import type { ParProgram } from "../engine/par";
 import {
+  botSetUp,
   load,
   newGame,
   openMenu,
@@ -26,8 +27,10 @@ import {
 import type { Position, Recipe } from "../engine/model";
 import type { Bridge } from "./prompts";
 import {
+  adviceStr,
   alchemyStr,
   artifactStr,
+  botEventStr,
   dialectStr,
   inventoryOptStr,
   lostPageStr,
@@ -45,6 +48,12 @@ export async function play(program: ParProgram, seed: string, ui: Bridge): Promi
   const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).");
   const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).");
   await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest)."), ui);
+}
+
+// A new game that the bot sets up.
+export async function watch(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
+  ui.log(`New game, seed "${seed}", set up by the bot.`);
+  await playOn(botSetUp(program, seed), ui);
 }
 
 // Continues a saved game.
@@ -89,6 +98,14 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
       text: `Turn ${view.turn}: click a hex to move there, or long-press a hex next to you to interact with it.`,
       actions: view.actions,
     });
+    if (answer.kind === "hint") {
+      const [advice, rest] = await s.turn.hint();
+      ui.hint(advice);
+      ui.log(`💡 The bot would ${adviceStr(advice)}.`);
+      game = rest;
+      continue;
+    }
+    ui.hint(null);
     saved = false;
     if (answer.kind === "undo") {
       ui.rewind();
@@ -99,6 +116,13 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     if (answer.kind === "autoCollect") {
       autoCollect = answer.on;
       game = s.turn.autoCollect(answer.on);
+      continue;
+    }
+    if (answer.kind === "bot") {
+      ui.checkpoint();
+      const [events, rest] = await s.turn.bot();
+      for (const e of events) ui.log(`🤖 ${botEventStr(e)}`);
+      game = rest;
       continue;
     }
     ui.checkpoint();

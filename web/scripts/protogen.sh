@@ -5,5 +5,5 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$here/.." && pwd)"
 (cd "$repo/tools/protogen" && cargo build --release --quiet)
-"$repo/tools/protogen/target/release/protogen" "$repo/par" \
+"$repo/tools/protogen/target/release/protogen" "$repo/par-app" \
   --relay "$repo/par/src/dragon/Relay.par" --ts "$here/src/engine/protocol.gen.ts"

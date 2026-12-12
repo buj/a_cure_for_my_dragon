@@ -19,10 +19,14 @@ and session types, and runs in the browser through WebAssembly.
 - `par/`: the game flow. `par/src/dragon/Game.par` is a session type that *is* the game's protocol:
   what the game offers at each point, what the player can answer, in what order, and how it ends.
   Session transformers add automatic collecting and undo.
-- `par-tests/`: tests for both.
+- `par-bot/`: a bot that plays the game, also in Par, against the same session types. In the
+  browser it gives hints, plays an action for you, or plays on its own.
+- `par-app/`: what the browser runs: the game, its transformers, and the bot.
+- `par-tests/`: tests for each.
 - `host/`: a small Rust host that runs the compiled game in the browser (wasm-bindgen), knowing nothing
   about the game itself.
 - `tools/protogen/`: generates the TypeScript mirror of the protocol, and Par's relays, from the Par types.
+- `tools/par/`: builds the `par` compiler at the pinned version, with a fix for its memory use.
 - `web/`: the React interface, which drives the game through the generated mirror. No game logic in
   TypeScript.
 

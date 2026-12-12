@@ -1,0 +1,313 @@
+// The bot: a player of the game protocol (`Game.par`), driven by the strategy in `Plan.par`.
+//
+// It plays from the player's side of the session types, so the compiler holds it to the protocol:
+// it can only answer what the game asks, and only choose what the game offers. Every loop in it is
+// bounded (the game it plays is total; so is the bot), which is why `Play` takes a budget.
+export module Bot
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/String
+  @rules/dragon/Inventory
+  @rules/dragon/Pages
+  @rules/dragon/Recipes
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @game/dragon/Game
+  @game/dragon/Player
+  bot/Plan
+}
+
+export {
+  // What happened while the bot played an action, for the log.
+  type Event = either {
+    .moved Types.Pos,
+    .collected Types.Resource,
+    .built Types.Resource,
+    .traded Rules.Trade,
+    .swapped (Types.Dialect, Types.Dialect)!,
+    .translated Types.Dialect,
+    .learned Types.Skill,
+    // A recipe's dialect was revealed: (recipe, dialect).
+    .dialect (Nat, Types.Dialect)!,
+    // A recipe's ingredients were revealed: (recipe, ingredients, first amount, second amount).
+    .ingredients (Nat, (Types.Resource, Types.Resource)!, Nat, Nat)!,
+    // Ingredients were given: (recipe, the recipe now).
+    .gave (Nat, Recipes.Recipe)!,
+    // A village revealed a page for sale.
+    .page Pages.LostPage,
+    .bought Pages.LostPage,
+    .barrel Inventory,
+    .artifact Types.Artifact,
+    .emptyChest!,
+    // Came out of a cave or a portal here.
+    .exit Types.Pos,
+  }
+
+  // How a game played by the bot ended, and on which turn.
+  type Result = either { .won Nat, .deadEnd Nat, .gaveUp Nat }
+
+  // Plays the setup.
+  dec SetUp : [<k> Game.Setup<k>] k
+
+  // Takes an action from the turn's pick, and plays out what follows.
+  dec Act : [State, Game.Action, <k> Game.Pick<Game.Action, Game.Outcome<k>>] (List<Event>) k
+
+  // Plays a game until it ends, giving up after `budget` actions or 200 turns.
+  dec Play : [Nat, Game.Game] Result
+
+  // A whole game from a seed.
+  dec PlayNew : [String] Result
+}
+
+dec One : [Event] List<Event>
+def One = [e] *(e)
+
+def SetUp = [<k> setup] do {
+  let (world) setup = setup
+  let (options) walk = setup
+  let start = Plan.ChooseStart(world, options)
+  let (_) setup = Player.Take(options, walk, box [p] p == start)
+  let (options) walk = setup
+  let honey = Plan.ChooseSite(world, options)
+  let (_) setup = Player.Take(options, walk, box [p] p == honey)
+  let (options) walk = setup
+  let lily = Plan.ChooseSite(world, options)
+  let (_) setup = Player.Take(options, walk, box [p] p == lily)
+  let (options) walk = setup
+  let farm = Plan.ChooseSite(world, options)
+  let (_) game = Player.Take(options, walk, box [p] p == farm)
+} in game
+
+def Act = [state, action, <k> pick] do {
+  let (_) outcome = Player.Choose(pick, box [a] a == action)
+} in Outcome(state, action, outcome)
+
+dec Where : [Game.Action, Types.Pos] Types.Pos
+def Where = [action, fallback] action.case {
+  .move p => p,
+  .collect(p, _)! => p,
+  .build(p, _)! => p,
+  .market p => p,
+  .merchant p => p,
+  .sage(p, _)! => p,
+  .marlon p => p,
+  .village p => p,
+  .cave p => p,
+  .portal p => p,
+}
+
+dec SageOf : [Game.Action] Types.SageId
+def SageOf = [action] action.case {
+  .sage(_, id)! => id,
+  .move _ => .withChimney!,
+  .collect _ => .withChimney!,
+  .build _ => .withChimney!,
+  .market _ => .withChimney!,
+  .merchant _ => .withChimney!,
+  .marlon _ => .withChimney!,
+  .village _ => .withChimney!,
+  .cave _ => .withChimney!,
+  .portal _ => .withChimney!,
+}
+
+dec Outcome : [State, Game.Action, <k> Game.Outcome<k>] (List<Event>) k
+def Outcome = [state, action, <k> outcome] do {
+  let at = Where(action, State.Fields(state).pos)
+} in outcome.case {
+  .moved k => (One(.moved at)) k,
+  .collected(r) k => (One(.collected r)) k,
+  .built(r) k => (One(.built r)) k,
+  .market m => Market(Plan.MarketPlan(state), m),
+  .merchant m => Merchant(Plan.MerchantPlan(state), m),
+  .sage m => Sage(Plan.SagePlan(state, SageOf(action)), m),
+  .marlon m => Marlon(state, m),
+  .village v => Village(state, v),
+  .cave c => Cave(state, at, c),
+  .portal p => Exit(State.Fields(state).setPos(at).state, p),
+}
+
+// A die roll: rerolls (with the Golden Die) if `reroll` says so; gives the final result.
+dec Roll : [<a: data, k> Game.Reveal<a, k>, box [a] Bool] (a) k
+def Roll = [<a: data, k> reveal, reroll] reveal.case {
+  .shown(x) k => (x) k,
+  .offer(x) c => if {
+    reroll(x) => c.reroll,
+    else => (x) c.keep,
+  },
+}
+
+dec Market : [List<Rules.Trade>, <k> Game.Market<k>] (List<Event>) k
+def Market = [plan, <k> market] do {
+  let events: List<Event> = .end!
+} in plan.begin.case {
+  .end! => (List.Reverse(events)) Player.Leave(market),
+  .item(trade) rest => Player.Select(market, box [t] t == trade).case {
+    .left k => (List.Reverse(events)) k,
+    .chosen(t) market => do {
+      let events = .item(.traded t) events
+    } in rest.loop,
+  },
+}
+
+dec Merchant : [List<(Types.Dialect, Types.Dialect)!>, <k> Game.Merchant<k>] (List<Event>) k
+def Merchant = [plan, <k> merchant] do {
+  let events: List<Event> = .end!
+} in plan.begin.case {
+  .end! => (List.Reverse(events)) Player.Leave(merchant),
+  .item(swap) rest => Player.Select(merchant, box [s] s == swap).case {
+    .left k => (List.Reverse(events)) k,
+    .chosen(s) merchant => do {
+      let events = .item(.swapped s) events
+    } in rest.loop,
+  },
+}
+
+dec Sage : [List<(Types.Dialect, Option<Types.Skill>)!>, <k> Game.Sage<k>] (List<Event>) k
+def Sage = [plan, <k> sage] do {
+  let events: List<Event> = .end!
+} in plan.begin.case {
+  .end! => (List.Reverse(events)) Player.Leave(sage),
+  .item((dialect, learn)!) rest => Player.Select(sage, box [d] d == dialect).case {
+    .left k => (List.Reverse(events)) k,
+    .chosen(d) teaching => do {
+      let events = .item(.translated d) events
+      let (learned) sage = teaching.case {
+        .nothing sage => (.none!) sage,
+        .offer skills => learn.case {
+          .none! => (.none!) Player.Leave(skills),
+          .some wanted => Player.Select(skills, box [s] s == wanted).case {
+            .chosen(s) sage => (.some s) sage,
+            .left sage => (.none!) sage,
+          },
+        },
+      }
+      let events = learned.case {
+        .some s => .item(.learned s) events,
+        .none! => events,
+      }
+    } in rest.loop,
+  },
+}
+
+dec Marlon : [State, <k> Game.Marlon<k>] (List<Event>) k
+def Marlon = [state, <k> marlon] do {
+  let events: List<Event> = .end!
+} in Nat.Repeat(8).begin.case {
+  .end! => (List.Reverse(events)) marlon.leave,
+  .step more => Plan.MarlonNext(state).case {
+    .leave! => (List.Reverse(events)) marlon.leave,
+    .dialect i => Player.Select(marlon.revealDialect, box [x] x == i).case {
+      .left marlon => (List.Reverse(events)) marlon.leave,
+      .chosen(_) reveal => do {
+        let (d) marlon = Roll(reveal, box [d] Plan.RerollDialect(state, d))
+        let state = Plan.AfterDialect(state, i, d)
+        let events = .item(.dialect (i, d)!) events
+      } in more.loop,
+    },
+    .ingredients i => Player.Select(marlon.revealIngredients, box [x] x == i).case {
+      .left marlon => (List.Reverse(events)) marlon.leave,
+      .chosen(_) reveal => do {
+        let (pair) reveal = Roll(reveal, box [p] Plan.RerollPair(state, p))
+        let (first) reveal = Roll(reveal, box [n] Plan.RerollAmount(state, n))
+        let (second) marlon = Roll(reveal, box [n] Plan.RerollAmount(state, n))
+        let state = Plan.AfterIngredients(state, i, pair, first, second)
+        let events = .item(.ingredients (i, pair, first, second)!) events
+      } in more.loop,
+    },
+    .give i => Player.Select(marlon.give, box [x] x == i).case {
+      .left marlon => (List.Reverse(events)) marlon.leave,
+      .chosen(_) give => do {
+        let (offered) (recipe) marlon = Give(state, i, give)
+        let state = Plan.AfterGive(state, i, offered)
+        let events = .item(.gave (i, recipe)!) events
+      } in more.loop,
+    },
+  },
+}
+
+dec Give : [State, Nat, <k> Game.Give<k>] (Inventory.PerResource) (Recipes.Recipe) k
+def Give = [state, index, <k> give] do {
+  let offered = Inventory.NoResources
+} in give.begin.case {
+  .done(recipe) k => (offered) (recipe) k,
+  .amount(r) amounts => do {
+    let amount = Plan.GiveAmount(state, index, r)
+    let (n) give = Player.Choose(amounts, box [x] x == amount)
+    let offered = Inventory.SetResource(offered, r, n)
+  } in give.loop,
+}
+
+dec Village : [State, <k> Game.Village<k>] (List<Event>) k
+def Village = [state, <k> village] village.case {
+  .revealed r => do {
+    let (page) k = Roll(r, box [p] Plan.RerollPage(state, p))
+  } in (One(.page page)) k,
+  .bought(page) next => next.case {
+    .soldOut k => (One(.bought page)) k,
+    .revealed r => do {
+      let (second) k = Roll(r, box [p] Plan.RerollPage(state, p))
+    } in (*(.bought page, .page second)) k,
+  },
+}
+
+dec Cave : [State, Types.Pos, <k> Game.Cave<k>] (List<Event>) k
+def Cave = [state, cave, <k> c] do {
+  let (first) path = Roll(c, box [b] Plan.RerollBarrel(state, b))
+  let state = Rules.Gain(state, first)
+  let inside = State.Fields(state).setPos(cave).state
+} in if {
+  Plan.CaveTreasure(state) => path.treasure.case {
+    .empty exit => do {
+      let (rest) k = Exit(inside, exit)
+    } in (.item(.barrel first) .item(.emptyChest!) rest) k,
+    .found r => do {
+      let (artifact) exit = Roll(r, box [a] Plan.RerollArtifact(state, a))
+      let (rest) k = Exit(inside, exit)
+    } in (.item(.barrel first) .item(.artifact artifact) rest) k,
+  },
+  else => do {
+    let (second) exit = Roll(path.barrel, box [b] Plan.RerollBarrel(state, b))
+    let (rest) k = Exit(Rules.Gain(inside, second), exit)
+  } in (.item(.barrel first) .item(.barrel second) rest) k,
+}
+
+// Where to come out of a cave or portal.
+dec Exit : [State, <k> Game.Pick<Types.Pos, k>] (List<Event>) k
+def Exit = [state, <k> pick] do {
+  let (exits) walk = pick
+  let wanted = Plan.ChooseExit(state, exits)
+  let (exit) k = Player.Take(exits, walk, box [p] p == wanted)
+} in (One(.exit exit)) k
+
+def Play = [budget, game] Nat.Repeat(budget).begin.case {
+  .end! => do {
+    let (view) rest = game
+    let turn = view.turn
+    let ! = Player.Quit((view) rest)
+  } in .gaveUp turn,
+  .step more => do {
+    let (view) rest = game
+    let turn = view.turn
+  } in rest.case {
+    .won! => .won turn,
+    .deadEnd! => .deadEnd turn,
+    .turn t => if {
+      turn > 200 => do {
+        let ! = t.quit
+      } in .gaveUp turn,
+      else => do {
+        let state = Plan.Known(view)
+        let (action, _, _)! = Plan.Decide(state, view.actions)
+        let (_) game = Act(state, action, t.act)
+      } in more.loop,
+    },
+  },
+}
+
+def PlayNew = [seed] Play(3000, SetUp(Game.NewGame(seed)))

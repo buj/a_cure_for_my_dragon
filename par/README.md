@@ -24,24 +24,26 @@ keeping or rerolling dice, and quitting.
 
 They forward everything they don't change through `src/dragon/Relay.par`: one relay per sub-protocol,
 which passes it through while what comes after it changes. Relay.par is generated from the protocol
-types by `../tools/protogen`. `src/dragon/Main.par` stacks them: it's what
-the browser plays (`Main.NewGame`, `Main.Load` for a saved state, `Main.Sandbox` for tests).
+types by `../tools/protogen`. `../par-app` stacks them, with the bot (`../par-bot`) on top: that's
+what the browser plays.
 
 The rules themselves live in `../par-rules`, imported as `@rules`. `src/Spike.par` is the Phase 0
 spike, still used by `../host/tests`.
 
 ## Building
 Build with `--max_interactions 0`, which turns off the compiler's ahead-of-time evaluation of
-definitions. With it on (the default), memory grows with every definition evaluated: the game plus
-tests once took about 13.5 GB. For the same reason the code is split into layered packages:
+definitions, and with the `par` CLI built by `../tools/par/build.sh`: at the pinned revision, the
+compiler's memory grows with the square of the program's size, and the patch there fixes that (the
+game compiles in about 0.3 GB instead of 8.7). The code is in layered packages:
 - `../par-rules`: the rules;
 - `../par`: the flow, which depends on the rules;
-- `../par-tests/rules` and `../par-tests/game`: tests for each.
+- `../par-bot`: the bot, which plays the flow;
+- `../par-app`: what the browser plays (the flow with its transformers and the bot);
+- `../par-tests/rules`, `../par-tests/game` and `../par-tests/bot`: tests for each.
 
-Each package compiles everything it depends on. With the split, every build stays around 7–9 GB.
-`par check` has no such flag, so the test packages serve as the check.
+`par check` has no `--max_interactions` flag, so the test packages serve as the check.
 
 ```bash
 par compile --max_interactions 0
 ```
-The `par` CLI must be built from the rev pinned in `../host/Cargo.toml`.
+The `par` CLI must be built from the rev pinned in `../host/Cargo.toml` (`../tools/par/build.sh` does it).

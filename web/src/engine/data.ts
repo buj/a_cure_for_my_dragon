@@ -349,6 +349,99 @@ export function action(raw: Raw): Action {
 
 
 
+// What happened while the bot played an action (`Bot.Event` in par-bot/src/bot/Bot.par).
+export type BotEvent =
+  | { kind: "moved" | "exit"; pos: Position }
+  | { kind: "collected" | "built"; resource: AlchemicalResource }
+  | { kind: "traded"; trade: Trade }
+  | { kind: "swapped"; give: Dialect; get: Dialect }
+  | { kind: "translated"; dialect: Dialect }
+  | { kind: "learned"; skill: Skill }
+  | { kind: "dialect"; recipe: number; dialect: Dialect }
+  | { kind: "ingredients"; recipe: number; pair: [AlchemicalResource, AlchemicalResource]; amounts: [number, number] }
+  | { kind: "gave"; recipe: number; now: Recipe }
+  | { kind: "page" | "bought"; page: LostPage }
+  | { kind: "barrel"; found: InventoryOpt }
+  | { kind: "artifact"; artifact: Artifact }
+  | { kind: "emptyChest" };
+
+export function botEvent(raw: Raw): BotEvent {
+  const { tag, value } = either(raw);
+  switch (tag) {
+    case "moved":
+    case "exit":
+      return { kind: tag, pos: pos(value) };
+    case "collected":
+    case "built":
+      return { kind: tag, resource: resource(value) };
+    case "traded":
+      return { kind: "traded", trade: trade(value) };
+    case "swapped": {
+      const [give, get] = parts(value, 2);
+      return { kind: "swapped", give: dialect(give), get: dialect(get) };
+    }
+    case "translated":
+      return { kind: "translated", dialect: dialect(value) };
+    case "learned":
+      return { kind: "learned", skill: skill(value) };
+    case "dialect": {
+      const [i, d] = parts(value, 2);
+      return { kind: "dialect", recipe: nat(i), dialect: dialect(d) };
+    }
+    case "ingredients": {
+      const [i, pair, first, second] = parts(value, 4);
+      const [a, b] = parts(pair, 2);
+      return { kind: "ingredients", recipe: nat(i), pair: [resource(a), resource(b)], amounts: [nat(first), nat(second)] };
+    }
+    case "gave": {
+      const [i, r] = parts(value, 2);
+      return { kind: "gave", recipe: nat(i), now: recipe(r) };
+    }
+    case "page":
+    case "bought":
+      return { kind: tag, page: lostPage(value) };
+    case "barrel":
+      return { kind: "barrel", found: inventoryOpt(value) };
+    case "artifact":
+      return { kind: "artifact", artifact: artifact(value) };
+    case "emptyChest":
+      return { kind: "emptyChest" };
+    default:
+      return fail("Bot.Event", raw);
+  }
+}
+
+// What the bot would do (`Plan.Advice`): the action, the hex it heads for, and why.
+export type Reason =
+  | { kind: "collect" | "build"; resource: AlchemicalResource }
+  | { kind: "market" | "merchant" | "sage" | "marlon" | "village" | "cave" | "home" | "wander" };
+export type Advice = { action: Action; target: Position; reason: Reason };
+
+export function advice(raw: Raw): Advice {
+  const [a, target, why] = parts(raw, 3);
+  const { tag, value } = either(why);
+  let reason: Reason;
+  switch (tag) {
+    case "collect":
+    case "build":
+      reason = { kind: tag, resource: resource(value) };
+      break;
+    case "market":
+    case "merchant":
+    case "sage":
+    case "marlon":
+    case "village":
+    case "cave":
+    case "home":
+    case "wander":
+      reason = { kind: tag };
+      break;
+    default:
+      return fail("Plan.Reason", why);
+  }
+  return { action: action(a), target: pos(target), reason };
+}
+
 // The UI's view, from the fields of the game's `View` record (as protocol.gen.ts reads them).
 export function gameView(f: {
   turn: number;

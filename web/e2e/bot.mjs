@@ -1,0 +1,61 @@
+// End-to-end test of the bot in the browser, against a running build (see smoke.mjs for how).
+// Lets the bot set up a game, asks for a hint, lets the bot play single actions, then lets it play on
+// its own for a while, and undoes its last action.
+import { createRequire } from "node:module";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const url = process.env.URL ?? "http://127.0.0.1:4173/";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+const errors = [];
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+page.on("pageerror", (e) => errors.push(String(e)));
+
+function check(ok, what) {
+  if (!ok) throw new Error(`failed: ${what}`);
+  console.log(`${what}: ok`);
+}
+
+const turn = async () => Number((await page.getByText(/^turn \d+$/).textContent()).split(" ")[1]);
+const logText = () => page.getByTestId("prompt-panel").textContent();
+
+await page.goto(url);
+await page.evaluate(() => localStorage.clear());
+await page.reload();
+await page.locator("#seedInput").fill("bot e2e");
+await page.getByText("Let the bot set up a game").click();
+await page.getByText(/^turn 0$/).waitFor();
+check((await logText()).includes("set up by the bot"), "the bot sets up");
+
+await page.getByText("💡 Hint").click();
+await page.getByTestId("hint").waitFor();
+check((await logText()).includes("💡 The bot would"), "a hint, on the board and in the log");
+
+let t0 = Date.now();
+for (let i = 0; i < 5; i++) {
+  const before = await page.getByTestId("prompt-panel").locator(".historyEntry").count();
+  await page.getByText("🤖 Bot: play one action").click();
+  await page.waitForFunction(
+    (n) => document.querySelectorAll("[data-testid=prompt-panel] .historyEntry").length > n,
+    before
+  );
+  await page.getByText("🤖 Bot: play one action").and(page.locator(":enabled")).waitFor();
+}
+console.log(`5 bot actions: ${Date.now() - t0} ms`);
+check((await logText()).includes("🤖"), "the bot's actions are logged");
+
+await page.locator("#autoplay").check();
+t0 = Date.now();
+await page.waitForFunction(() => /turn (\d+)/.test(document.body.innerText) && Number(/turn (\d+)/.exec(document.body.innerText)[1]) >= 12, null, { timeout: 120_000 });
+console.log(`autoplay to turn 12: ${Date.now() - t0} ms`);
+await page.locator("#autoplay").uncheck();
+await page.getByText("🤖 Bot: play one action").and(page.locator(":enabled")).waitFor();
+const at = await turn();
+await page.getByText("Undo (ctrl + z)").click();
+await page.getByText("↩ Undone.").last().waitFor();
+check((await turn()) <= at, "the bot's action can be undone");
+
+await page.screenshot({ path: process.env.SHOT ?? "e2e-bot.png" });
+check(errors.length === 0, `no console errors ${errors.join("; ")}`);
+await browser.close();

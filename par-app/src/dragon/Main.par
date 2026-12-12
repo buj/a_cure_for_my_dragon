@@ -1,20 +1,25 @@
-// The game as the browser plays it: the game flow (Game.par), with automatic collecting and undo
-// layered on by session transformers (Transformers.par).
+// The game as the browser plays it: the game flow (`../par`), with automatic collecting and undo
+// layered on by session transformers, and the bot (`../par-bot`) at the player's side.
 export module Main
 
 import {
   @core/Bool
   @core/String
   @rules/dragon/State
-  dragon/Game
-  dragon/Transformers
+  @game/dragon/Game
+  @game/dragon/Transformers
+  @bot/bot/Assist
+  @bot/bot/Bot
 }
 
 export {
-  type Play = Transformers.UndoGame
+  type Play = Assist.Assisted
 
   // A new game: give it a seed, set it up, then play.
   dec NewGame : [String] Game.Setup<Play>
+
+  // A new game that the bot sets up.
+  dec BotSetUp : [String] Play
 
   // Continues a saved game (a state from `.save`).
   dec Load : [State] Play
@@ -28,6 +33,8 @@ def NewGame = [seed] chan player {
   player <> Load(state)
 }
 
-def Load = [state] Transformers.Undoable(state, .true!)
+def BotSetUp = [seed] Bot.SetUp(NewGame(seed))
+
+def Load = [state] Assist.Assist(Transformers.Undoable(state, .true!))
 
 def Sandbox = [seed] Load(Game.SandboxState(seed))
