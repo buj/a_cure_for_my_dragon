@@ -412,6 +412,9 @@ stays hidden.
   `par-app/` holds `Main`, which the browser plays; the UI has Hint, play-one-action, autoplay, and
   a game set up by the bot.
 - **Headless:** `par run bot/Runs` plays seeds and reports how each ended and how far the recipes got.
+- **Strength:** not yet a winner: no wins over 20 seeds. Games end in a dead end after about 133
+  turns, typically with one recipe made. Next: plan routes that serve several goals per trip, and
+  budget rubies ahead (see `par-bot/README.md`).
 - **Compiler memory:** at the pinned Par revision, every compiled package keeps a copy of all earlier
   ones, so memory grows with the square of the program (the game with the bot didn't fit in 15 GB).
   `tools/par/compile-memory.patch` drops the copy once a package is compiled: 8.7 GB → 0.3 GB for

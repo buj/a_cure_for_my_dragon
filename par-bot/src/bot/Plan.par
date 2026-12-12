@@ -367,21 +367,24 @@ def Greedy = [state, steps, <m: data> offers, apply] do {
 }
 
 // Market: a ruby (while rubies are needed) is worth more than two spare goods, and goods a recipe
-// or a needed page takes are worth more than a ruby's half.
-dec MarketValue : [State, Inventory] Nat
-def MarketValue = [state, (rubies, goods, _, _)!] do {
-  let rubyWorth = if { RubyDemand(state) > rubies => 8, else => 1 }
-} in rubies * rubyWorth + List.ForEach(0, Types.Resources, box [acc, r] do {
+// or a wanted page takes (`need`, per good) are worth more than a ruby's half.
+dec MarketValue : [Nat, Inventory.PerResource, Inventory] Nat
+def MarketValue = [rubyWorth, need, (rubies, goods, _, _)!] rubies * rubyWorth + List.ForEach(0, Types.Resources, box [acc, r] do {
   let held = Inventory.GetResource(goods, r)
-  let used = Nat.Min(held, GoodsNeeded(state, r) + PagePrices(state, r))
+  let used = Nat.Min(held, Inventory.GetResource(need, r))
 } in acc + used * 9 + Nat.Max(0, held - used) * 3)
 
 dec Trades : [Character] List<Rules.Trade>
 def Trades = [character]
   List.FlatMap(*(.goodForGood!, .rubyForGoods!, .goodsForRuby!), box [kind] Rules.MarketTrades(character, kind))
 
-def MarketPlan = [state] Greedy(state, 8, box [s] Trades(State.Fields(s).character), box [s, trade]
-  Rules.ApplyTrade(s, trade)->Option.Map(box [next] (MarketValue(state, Inv(next)) - MarketValue(state, Inv(s))) next))
+def MarketPlan = [state] do {
+  let rubyWorth = if { RubyDemand(state) > Rubies(state) => 8, else => 1 }
+  let need = List.ForEach(Inventory.NoResources, Types.Resources, box [acc, r]
+    Inventory.SetResource(acc, r, GoodsNeeded(state, r) + PagePrices(state, r)))
+  let value: box [State] Nat = box [s] MarketValue(rubyWorth, need, Inv(s))
+} in Greedy(state, 8, box [s] Trades(State.Fields(s).character), box [s, trade]
+  Rules.ApplyTrade(s, trade)->Option.Map(box [next] (value(next) - value(s)) next))
 
 // Pages: those in a dialect a recipe needs, and a few in dialects unknown recipes may have.
 dec PageValue : [State, Inventory] Nat
@@ -744,7 +747,9 @@ def Best = [state, actions] do {
 
 // The move that leaves the fewest turns to `stands`; among those, the fewest steps, then not using
 // up a free hex next to Marlon, a market or a cave on the way elsewhere, and keeping room around.
-// Never into a hex with no way onwards (the dead-end rule), if there's any other.
+// Each move must end on a free hex, so a crowded part of the board can close in (the dead-end
+// rule): it takes the first such move that leaves a few ways on after the next move, else one
+// that leaves any, else the first.
 dec Toward : [State, List<Game.Action>, List<Types.Pos>] Option<Game.Action>
 def Toward = [state, actions, stands] do {
   let f = State.Fields(state)
@@ -752,25 +757,22 @@ def Toward = [state, actions, stands] do {
   let speed = Character.Speed(character)
   let board = BoardOf(f.world)
   let field = Distances(board, stands, Passable(character))
-} in List.MinBy(List.Filter(actions, box [a] a is .move _), box [a] if {
-  a is .move q => do {
+  let moves = List.FilterMap(actions, box [a] if { a is .move q => .some q, else => .none! })
+  let ranked = List.SortBy(moves, box [q] do {
     let steps = field.get(q)->Util.OrElse(1000)
     let turns = Nat.Max(0, steps + speed - 1) / speed
     let crowding = if {
       List.Contains(stands, q) => 0,
       else => List.ForEach(0, Types.Adjacent(q), box [acc, n] acc + Crowding(board.get(n))),
     }
-    // Crowded parts of the board run out of free hexes: the dead-end rule. Look two moves ahead.
-    let escapes = Escapes(board, character, q)
-    let trapped = if {
-      escapes == 0 => 1000000,
-      escapes <= 2 => 3000,
-      escapes <= 4 => 800,
-      else => 0,
-    }
-  } in turns * 1000 + steps * 10 + crowding + trapped + Nat.Max(0, 7 - List.Length(Stands(board, character, q))),
-  else => 10000000,
-})
+  } in turns * 1000 + steps * 10 + crowding + Nat.Max(0, 7 - List.Length(Stands(board, character, q))))
+  let safe: box [Nat] Option<Types.Pos> = box [enough] List.Find(ranked, box [q] Escapes(board, character, q) >= enough)
+  let pick: Option<Types.Pos> = if {
+    safe(3) is .some q => .some q,
+    safe(1) is .some q => .some q,
+    else => List.First(ranked),
+  }
+} in pick->Option.Map(box [q] .move q)
 
 // Where there's most room to move on from.
 dec Roomiest : [State, List<Game.Action>] Option<Game.Action>
