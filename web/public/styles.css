@@ -95,6 +95,9 @@ body {
 [data-tip] {
   cursor: help;
 }
+.noTooltips [data-tip] {
+  cursor: auto;
+}
 
 .tooltip {
   position: fixed;

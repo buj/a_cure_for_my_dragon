@@ -48,12 +48,18 @@ function richText(text: string): React.ReactNode[] {
 
 type Tip = { text: string; rect: DOMRect; touch: boolean };
 
-export default function Tooltips() {
+export default function Tooltips(props: { enabled: boolean }) {
+  const { enabled } = props;
   const [tip, setTip] = React.useState<Tip | null>(null);
   const [box, setBox] = React.useState<{ left: number; top: number } | null>(null);
   const ref = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
+    // Switched off (in the game menu): nothing listens, and one that's showing goes away.
+    if (!enabled) {
+      setTip(null);
+      return;
+    }
     const find = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tip]") : null);
     const show = (el: HTMLElement, touch = false) =>
       setTip({ text: el.dataset.tip!, rect: el.getBoundingClientRect(), touch });
@@ -113,7 +119,7 @@ export default function Tooltips() {
       document.removeEventListener("scroll", scroll, true);
       document.documentElement.removeEventListener("pointerleave", leave);
     };
-  }, []);
+  }, [enabled]);
 
   React.useLayoutEffect(() => {
     if (!tip || !ref.current) return setBox(null);
@@ -130,7 +136,7 @@ export default function Tooltips() {
     setBox({ left, top });
   }, [tip]);
 
-  if (!tip) return null;
+  if (!enabled || !tip) return null;
   return (
     <div
       ref={ref}
