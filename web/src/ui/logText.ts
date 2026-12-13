@@ -6,6 +6,11 @@ import type { Drawn, HistoryEntry, HistoryEvent } from "../engine/data";
 import { AlchemicalResource } from "../engine/model";
 import { alchemyStr, artifactStr, dialectStr, inventoryOptStr, lostPageStr, posStr, skillStr, swapStr, tradeStr, unaryStr } from "./text";
 
+// A row of the log as shown: its text, and the length of the game's history at the point it tells of (the
+// event it is about, or for the log's own lines how much had happened when it was said). Replaying the
+// game from a row starts there.
+export type LogRow = { text: string; at: number };
+
 // A line of the log that isn't about what happened in the game. `at`: the length of the history when
 // it was said, so that it comes before what its answer led to.
 export type UiLine = { at: number; text: string };
@@ -98,16 +103,18 @@ function entryLines(entry: HistoryEntry): string[] {
 
 // The log: the UI's lines, each followed by what happened in the game up to the next of them. (After an
 // undo the history is shorter than the lines say; then it is all there already.)
-export function buildLog(lines: UiLine[], history: HistoryEntry[]): string[] {
-  const out: string[] = [];
+export function buildLog(lines: UiLine[], history: HistoryEntry[]): LogRow[] {
+  const out: LogRow[] = [];
   let done = 0;
   const upTo = (n: number) => {
-    for (; done < Math.min(n, history.length); done++) out.push(...entryLines(history[done]!));
+    for (; done < Math.min(n, history.length); done++) {
+      for (const text of entryLines(history[done]!)) out.push({ text, at: done });
+    }
   };
   for (const line of lines) {
     // The history up to where the line was said comes before it.
     upTo(line.at);
-    out.push(line.text);
+    out.push({ text: line.text, at: line.at });
   }
   upTo(history.length);
   return out;

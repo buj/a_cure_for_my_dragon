@@ -27,6 +27,14 @@ which passes it through while what comes after it changes. Relay.par is generate
 types by `../tools/protogen`. `../par-app` stacks them, with the bot (`../par-bot`) on top: that's
 what the browser plays.
 
+**Replaying** (`src/dragon/Replay.par`): a recorded game (the history in a state, and the seed it began with)
+can be played again by a player that takes its choices from the events instead of a strategy. The events
+are cut into units (what one action left behind), each played on the plain game and checked against the
+events it came from, so a history the rules no longer produce is found out at the first event that
+differs. `Replay.Start` replays from the beginning (or from the last completed action at or before an
+event), `Replay.From` from any state the game went through. The browser reaches it through
+`Main.ReplayGame`.
+
 The rules themselves live in `../par-rules`, imported as `@rules`. `src/Spike.par` is the Phase 0
 spike, still used by `../host/tests`.
 

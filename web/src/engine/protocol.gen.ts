@@ -53,6 +53,12 @@ export function Sandbox(program: ParProgram, value: string): Play {
   return Play$({  })(h);
 }
 
+export function ReplayGame(program: ParProgram, value: string): ReplayAsk {
+  const h = program.start("dragon/Main.ReplayGame");
+  h.send().provideData(D.encodeString(value));
+  return ReplayAsk$({  })(h);
+}
+
 export class WalkRest<A, K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { a: Decoder<A>; k: Cont<K> }) {
     super(h);
@@ -615,5 +621,123 @@ export class Assisted extends Linear {
 export interface Play extends Assisted {}
 export function Play$(env: {  }): Cont<Play> {
   return (h) => Assisted$({  })(h);
+}
+
+export class RunningRestMore extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public next(): Running {
+    const h = this.use("RunningRestMore.next");
+    h.signal("next");
+    return Running$(this.env)(h);
+  }
+  public quit(): void {
+    const h = this.use("RunningRestMore.quit");
+    h.signal("quit");
+    h.end();
+  }
+}
+
+export class RunningRest extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public async next(): Promise<{ kind: "diverged"; value: number } | { kind: "done"; value: D.Raw } | { kind: "more"; rest: RunningRestMore }> {
+    const h = this.use("RunningRest.next");
+    const tag = await h.case();
+    switch (tag) {
+      case "diverged": {
+        const value = D.nat(await h.receiveData());
+        h.end();
+        return { kind: "diverged" as const, value };
+      }
+      case "done": {
+        const value = D.raw(await h.receiveData());
+        h.end();
+        return { kind: "done" as const, value };
+      }
+      case "more": {
+        return { kind: "more" as const, rest: ((x: ParHandle) => new RunningRestMore(x, this.env))(h) };
+      }
+      default:
+        throw new Error(`RunningRest.next: unexpected ${tag}`);
+    }
+  }
+}
+
+// The game as it stands (its view), then either the replay is over (and the state to carry on
+// playing from), it fell apart, or the player asks for the next unit.
+export function Running$(env: {  }): Cont<Running> {
+  return (h) => new Running(h, env);
+}
+
+export class Running extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public receive(): [View, RunningRest] {
+    const h = this.use("Running.receive");
+    const first = View$({  })(h.receive());
+    return [first, ((x: ParHandle) => new RunningRest(x, this.env))(h)];
+  }
+}
+
+// The replay, as the player of it sees it. It starts by saying whether the history makes sense at
+// all (its setup, and the first part up to where it was asked to start).
+export function Replay$(env: {  }): Cont<Replay> {
+  return (h) => new Replay(h, env);
+}
+
+export class Replay extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public async next(): Promise<{ kind: "diverged"; value: number } | { kind: "running"; rest: Running }> {
+    const h = this.use("Replay.next");
+    const tag = await h.case();
+    switch (tag) {
+      case "diverged": {
+        const value = D.nat(await h.receiveData());
+        h.end();
+        return { kind: "diverged" as const, value };
+      }
+      case "running": {
+        return { kind: "running" as const, rest: Running$({  })(h) };
+      }
+      default:
+        throw new Error(`Replay.next: unexpected ${tag}`);
+    }
+  }
+}
+
+export class ReplayAskState extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public from(value: number): Replay {
+    const h = this.use("ReplayAskState.from");
+    h.signal("from");
+    h.sendData(D.encodeNat(value));
+    return Replay$({  })(h);
+  }
+}
+
+// Plays a game again from its history: give the seed it began with, then the state its history is taken
+// from (a state from `.save`), then the event to start from.
+export function ReplayAsk$(env: {  }): Cont<ReplayAsk> {
+  return (h) => new ReplayAsk(h, env);
+}
+
+export class ReplayAsk extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public state(value: D.Raw): ReplayAskState {
+    const h = this.use("ReplayAsk.state");
+    h.signal("state");
+    h.sendData(D.encodeRaw(value));
+    return ((x: ParHandle) => new ReplayAskState(x, this.env))(h);
+  }
 }
 

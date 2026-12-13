@@ -9,6 +9,7 @@ import {
   openMenu,
   openPick,
   readView,
+  startReplay,
   step,
   type Cave,
   type Game,
@@ -55,6 +56,37 @@ export async function play(program: ParProgram, seed: string, ui: Bridge): Promi
 export async function watch(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
   ui.log(`New game, seed "${seed}", set up by the bot.`);
   await playOn(botSetUp(program, seed), ui);
+}
+
+// Plays a recorded game again from event `from` on (from the last point at or before it where an action
+// had just been completed), one action at a time, until the game is where it was saved. Then play goes on
+// from there. If the history can't be replayed (the rules changed since it was recorded), the game carries
+// on from where it was saved, and says so.
+export async function replay(program: ParProgram, seed: string, state: SavedState, from: number, ui: Bridge): Promise<void> {
+  const started = await startReplay(program, seed, state, from);
+  if (started.kind === "diverged") {
+    ui.endReplay(`⚠️ This game can't be replayed by this version of the game (it falls apart at event ${started.at}).`);
+    return resume(program, state, ui);
+  }
+  let running = started.running;
+  for (;;) {
+    const [view, rest] = running.receive();
+    ui.show(await readView(view));
+    const next = await rest.next();
+    if (next.kind === "done") {
+      ui.endReplay(null);
+      return resume(program, next.value, ui);
+    }
+    if (next.kind === "diverged") {
+      ui.endReplay(`⚠️ The replay stopped: the game can't be replayed by this version of the game (event ${next.value}).`);
+      return resume(program, state, ui);
+    }
+    if (!(await ui.replayPause())) {
+      next.rest.quit();
+      return;
+    }
+    running = next.rest.next();
+  }
 }
 
 // Continues a saved game.

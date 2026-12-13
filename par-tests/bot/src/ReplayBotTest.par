@@ -105,7 +105,8 @@ def TestReplayFromTheMiddle: [Test] ! = [test] do {
 
 def TestReplayAGameWithEverything: [Test] ! = [test] do {
   // The sandbox game has every skill and artifact, so the bot goes to caves, uses the Golden Die and so on.
-  let played = BotPlays(Game.Resume(Game.SandboxState("replay sandbox")), 60)
+  // (Few actions: with all that, the bot wins soon after, and a test gets 60 seconds.)
+  let played = BotPlays(Game.Resume(Game.SandboxState("replay sandbox")), 28)
   test.check("it used the Golden Die", List.Any(State.Fields(played).history, box [(_, e)!] e is .goldenDie _))
   let ! = Replays(test, Replay.From(Game.SandboxState("replay sandbox"), played, 0), played, 0)
 } in !

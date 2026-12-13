@@ -7,9 +7,14 @@ import type { HistoryEntry } from "../engine/data";
 import type { GameView } from "../engine/model";
 import { readSave } from "./useGame";
 
+// Which rules the game was recorded under. Raise it when a change to the rules makes the games recorded
+// before it stop replaying (a file with another number is not loaded).
+export const RULES_VERSION = 1;
+
 export type GameExport = {
   format: "a-cure-for-my-dragon/game";
   version: 2;
+  rulesVersion: number;
   exportedAt: string;
   seed: string | null;
   // How the game stands: won, a dead end, or still being played.
@@ -35,6 +40,7 @@ export function buildExport(args: {
   return {
     format: "a-cure-for-my-dragon/game",
     version: 2,
+    rulesVersion: RULES_VERSION,
     exportedAt: new Date().toISOString(),
     seed: seed ?? null,
     status: ended ?? "inProgress",

@@ -18,7 +18,7 @@ use std::fmt::Write;
 
 /// Par data types → (TypeScript type, decoder, encoder if the UI sends it).
 const REGISTRY: &[(&str, &str, &str, Option<&str>)] = &[
-    ("Nat", "number", "D.nat", None),
+    ("Nat", "number", "D.nat", Some("D.encodeNat")),
     ("Int", "number", "D.int", None),
     ("String", "string", "D.string", Some("D.encodeString")),
     ("Bool", "boolean", "D.bool", Some("D.encodeBool")),

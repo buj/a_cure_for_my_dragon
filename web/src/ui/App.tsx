@@ -6,6 +6,7 @@ import pvmUrl from "../engine/dragon.pvm?url";
 import Board from "./Board";
 import Tooltips from "./Tooltips";
 import { buildExport, downloadExport } from "./exportGame";
+import { parseGameFile } from "./loadGame";
 import PromptPanel from "./PromptPanel";
 import { readSave, useGame, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
@@ -52,6 +53,30 @@ export default function App() {
   const autoCollect = React.useRef(true);
   const game = useGame(program, start, autoCollect);
   const { view } = game;
+
+  // Loading a game from a file (in the game menu).
+  const fileInput = React.useRef<HTMLInputElement>(null);
+  const [loadNote, setLoadNote] = React.useState<string | null>(null);
+  const loadFile = async (file: File) => {
+    const loaded = parseGameFile(await file.text());
+    if ("error" in loaded) {
+      setLoadNote(loaded.error);
+      return;
+    }
+    setLoadNote(null);
+    if (loaded.save.seed !== undefined) setSeedInput(loaded.save.seed);
+    setGameSeed(loaded.save.seed);
+    setMenuOpen(false);
+    setStart((s) => ({ kind: "load", save: loaded.save, n: (s?.n ?? 0) + 1 }));
+  };
+
+  // Plays the game again from a row of the log, and then goes on from where it was.
+  const replayFrom = (at: number) => {
+    const save = game.snapshot();
+    const seed = save?.seed ?? gameSeed;
+    if (save === null || seed === undefined) return;
+    setStart((s) => ({ kind: "replay", seed, save, from: at, n: (s?.n ?? 0) + 1 }));
+  };
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -129,10 +154,28 @@ export default function App() {
               <button
                 disabled={view === null}
                 title="Downloads the game so far (its whole history, and how it ended) as a JSON file."
-                onClick={() => downloadExport(buildExport({ log: game.log, view, ended: game.ended, seed: gameSeed }))}
+                onClick={() => downloadExport(buildExport({ log: game.log.map((row) => row.text), view, ended: game.ended, seed: gameSeed }))}
               >
                 💾 Export this game
               </button>
+            </div>
+            <div>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                data-testid="loadFile"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void loadFile(file);
+                }}
+              />
+              <button disabled={program === null} onClick={() => fileInput.current?.click()}>
+                📂 Load a game…
+              </button>
+              {loadNote && <div className="loadNote">{loadNote}</div>}
             </div>
           </div>
         </div>
@@ -146,12 +189,13 @@ export default function App() {
           <button disabled={!game.canUndo} onClick={game.undo}>
             Undo (ctrl + z)
           </button>
+          {game.replaying && <button onClick={game.skipReplay}>⏭ Skip to the last move</button>}
         </div>
         <div data-testid="status">
           {program === null
             ? (loadError ?? "loading the game…")
             : view
-              ? `turn ${view.turn}${gameSeed !== undefined ? ` · seed "${gameSeed}"` : ""}`
+              ? `turn ${view.turn}${gameSeed !== undefined ? ` · seed "${gameSeed}"` : ""}${game.replaying ? " · replaying" : ""}`
               : ""}
         </div>
       </div>
@@ -161,7 +205,7 @@ export default function App() {
         {/* minHeight 0: the row keeps the height it's given, so the log and the side panels scroll in
             their own columns while the board stays where it is. */}
         <div style={{ display: "flex", overflowY: "clip", flexGrow: 1, minHeight: 0 }}>
-          <PromptPanel log={game.log} ask={game.ask} ended={game.ended} error={game.error} />
+          <PromptPanel log={game.log} ask={game.ask} ended={game.ended} error={game.error} onReplay={game.replaying || gameSeed === undefined ? null : replayFrom} />
           <Board
             world={game.world}
             turn={view?.turn ?? 0}

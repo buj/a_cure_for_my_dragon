@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { HistoryEntry } from "../engine/data";
 import { AlchemicalResource, Dialect } from "../engine/model";
-import { buildLog, type UiLine } from "./logText";
+import { buildLog as buildRows, type UiLine } from "./logText";
+
+// The texts of the rows.
+const buildLog = (lines: UiLine[], history: HistoryEntry[]) => buildRows(lines, history).map((row) => row.text);
 
 const pos = (x: number, y: number) => ({ x, y });
 const setup: HistoryEntry[] = [
@@ -57,6 +60,17 @@ describe("buildLog", () => {
     expect(buildLog([], history).slice(1)).toEqual([
       "🎲 Golden Die: the first roll was 🐭; rolled again.",
       "🎲 Recipe 0 is written in 🐟.",
+    ]);
+  });
+
+  it("tells each row where in the history it is, for replaying from there", () => {
+    const history: HistoryEntry[] = [...setup, { turn: 1, event: { kind: "moved", pos: pos(-4, 1) } }, { turn: 1, event: { kind: "collected", resource: AlchemicalResource.Waterlily } }];
+    const rows = buildRows([{ at: 4, text: "▶ move to (-4, 1)" }], history);
+    expect(rows).toEqual([
+      { text: "— Turn 0 —", at: 3 },
+      { text: "▶ move to (-4, 1)", at: 4 },
+      { text: "— Turn 1 —", at: 4 },
+      { text: "Collected 🌺 (as much as fits).", at: 5 },
     ]);
   });
 

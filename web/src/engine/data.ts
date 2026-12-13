@@ -92,6 +92,9 @@ export function raw(value: Raw): Raw {
 export function encodeString(s: string): Raw {
   return s;
 }
+export function encodeNat(n: number): Raw {
+  return n;
+}
 export function encodeBool(b: boolean): Raw {
   return { tag: b ? "true" : "false", value: null };
 }

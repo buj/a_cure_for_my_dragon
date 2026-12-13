@@ -54,4 +54,8 @@ export interface Bridge {
   autoCollect(): boolean;
   // The bot's advice for this turn (null once something is done).
   hint(advice: Advice | null): void;
+  // A replay goes on after a pause (a short one, none when skipping); false if it was abandoned.
+  replayPause(): Promise<boolean>;
+  // The replay is over: the game goes on from where it was (with a note, if the replay stopped early).
+  endReplay(note: string | null): void;
 }
