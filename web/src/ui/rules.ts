@@ -3,7 +3,8 @@
 //
 // Icons: {sage:chimney} {sage:smooth} {sage:sharp}, {ruby}, {honey} {waterlily} {mushroom},
 // {dragonfly} {mouse} {fish} {bird}, and {icon:name} for any picture in public/icons/ (see Tooltips.tsx).
-import { AlchemicalResource, Artifact, Dialect, Skill } from "../engine/model";
+import { AlchemicalResource, Artifact, Dialect, SageId, Skill } from "../engine/model";
+import { skillStr } from "./text";
 
 export const skillRule: Record<Skill, string> = {
   [Skill.HeftyPockets]:
@@ -119,4 +120,47 @@ export const rules = {
   villagePage:
     "{icon:loc-village} A lost page for sale: the dialect of the page (the creature) and the price in goods.\n\n" +
     "Each village has two pages to sell. The first page costs 1 good and the second costs 2 goods. The first one is available once it is revealed; the second can only be revealed and purchased after you have bought the first one. When you interact with a village for the first time, you roll the die to determine what the dialect of the first page is and what they ask for it. If you don't have the required goods or choose not to purchase the page yet, you may return and purchase it in a future turn. A purchased page is crossed out.",
+};
+
+// Short texts for hovering the map, so as not to cover much of it. What a sage teaches is only named
+// here; the skills' own tooltips (in the Skills panel) say what they do.
+const skillIconName: Record<Skill, string> = {
+  [Skill.HeftyPockets]: "skill-hefty",
+  [Skill.Negotiation]: "skill-negotiation",
+  [Skill.WoodlandExplorer]: "skill-woodland",
+  [Skill.SwiftBoots]: "skill-swift",
+  [Skill.Spelunking]: "skill-spelunking",
+  [Skill.Mountaineering]: "skill-mountaineering",
+};
+const withIcon = (s: Skill) => `{icon:${skillIconName[s]}} ${skillStr(s)}`;
+
+const sageSkills: Record<SageId, { icon: string; skills: [Skill, Skill] }> = {
+  [SageId.WithChimney]: { icon: "chimney", skills: [Skill.HeftyPockets, Skill.Negotiation] },
+  [SageId.SmoothRoof]: { icon: "smooth", skills: [Skill.WoodlandExplorer, Skill.SwiftBoots] },
+  [SageId.SharpRoof]: { icon: "sharp", skills: [Skill.Spelunking, Skill.Mountaineering] },
+};
+
+export const sageMapRule = (id: SageId) =>
+  `{sage:${sageSkills[id].icon}} Sage: ${sageSkills[id].skills.map(withIcon).join(", ")}`;
+
+export const mapRules = {
+  market: "{icon:loc-market} Market: goods for goods, 2 goods for 1 ruby, 1 ruby for 2 goods.",
+  merchant: `{icon:loc-merchant} Merchant: swap a page for one of another dialect. Needs ${withIcon(Skill.Negotiation)}.`,
+  portal: "{icon:loc-portal} Portal: travel to another portal. Needs the {icon:artifact-portal-stone} Portal Stone.",
+  cave: `{icon:loc-cave} Cave: a visit costs 4 turns. Needs ${withIcon(Skill.Spelunking)}.`,
+  marlon: "{icon:loc-marlon} Marlon: reveals the recipes' dialects and ingredients, and brews the potions.",
+  village: "{icon:loc-village} Village: 2 lost pages for sale, for 1 good and then 2 goods.",
+  villagePage: "Lost page for sale: its dialect and its price. The second is revealed once the first is bought.",
+  forest: `{icon:loc-forest} Forest: needs ${withIcon(Skill.WoodlandExplorer)}. Mushroom farms are built here.`,
+  mountain: `{icon:loc-mountains} Mountain: needs ${withIcon(Skill.Mountaineering)}. Beehives are built here.`,
+  lake: "{icon:loc-lake} Lake: can't be entered or crossed. Lily ponds are built here.",
+  start: "{icon:loc-start} Starting point: come back here with all three potions.",
+  production: "Production building: interact with it to get its goods for free.",
+  wizard: "You are here.",
+  visited: (turn: number) => `Visited on turn ${turn}: you can't stop or build here, but you may pass over it.`,
+  artifact: {
+    [Artifact.LeatherBackpack]: "{icon:artifact-backpack} Leather Backpack: storage capacity +1.",
+    [Artifact.PortalStone]: "{icon:artifact-portal-stone} Portal Stone: lets you use the portals.",
+    [Artifact.GoldenDie]: "{icon:artifact-golden-die} Golden Die: roll again once, and keep the second result.",
+  } as Record<Artifact, string>,
 };
