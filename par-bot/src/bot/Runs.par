@@ -1,7 +1,7 @@
 // Headless runs: the bot plays a game per seed and reports how each ended.
 //   par run --max_interactions 0 bot/Runs          (seeds 0..19)
-//   par run --max_interactions 0 bot/Runs.Batch0   (seeds 0..4; Batch1 to Batch3 the next fives, to
-//                                                   run side by side)
+//   par run --max_interactions 0 bot/Runs.Batch0   (seeds 0..4; Batch1 to Batch7 the next fives, up
+//                                                   to seed 39, to run side by side)
 //   par run --max_interactions 0 bot/Runs.Trace    (seed 0, logging every action)
 export module Runs
 
@@ -29,6 +29,10 @@ export {
   dec Batch1 : !
   dec Batch2 : !
   dec Batch3 : !
+  dec Batch4 : !
+  dec Batch5 : !
+  dec Batch6 : !
+  dec Batch7 : !
   // Seed 0, logging every action and what came of it.
   dec Trace : !
 }
@@ -56,6 +60,10 @@ def Batch0 = Summary(Nat.Range(0, 5))
 def Batch1 = Summary(Nat.Range(5, 10))
 def Batch2 = Summary(Nat.Range(10, 15))
 def Batch3 = Summary(Nat.Range(15, 20))
+def Batch4 = Summary(Nat.Range(20, 25))
+def Batch5 = Summary(Nat.Range(25, 30))
+def Batch6 = Summary(Nat.Range(30, 35))
+def Batch7 = Summary(Nat.Range(35, 40))
 
 dec Summary : [List<Nat>] !
 def Summary = [seeds] do {
@@ -109,6 +117,12 @@ def Traced = [budget, game, log] Nat.Repeat(budget).begin.case {
         let state = Plan.Known(view)
         let (action, target, reason)! = Plan.Decide(state, view.actions)
         let (events) game = Bot.Act(state, action, t.act)
+        // When it finds nothing worth a trip: each goal still wanted, and the turns to it.
+        let ! = if {
+          log and reason == .wander! => Debug.Log(String.Concat(*("  goals: ", Data.ToString(
+            List.Filter(Plan.Explain(state), box [(_, weight, _, _)!] weight > 0))))),
+          else => !,
+        }
         let ! = if {
           log => Debug.Log(String.Concat(*(
             Data.ToString(turn), " ", Data.ToString(Character.InventoryOf(view.character)), " ",
