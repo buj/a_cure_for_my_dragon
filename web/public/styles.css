@@ -99,15 +99,23 @@ body {
 .tooltip {
   position: fixed;
   z-index: 200;
-  max-width: min(30em, 85vw);
-  max-height: calc(100vh - 12px);
-  overflow: hidden;
-  white-space: pre-line;
-  padding: 0.4em 0.6em;
+  box-sizing: border-box;
+  /* Never wider or taller than the screen leaves room for (10px from every edge; see Tooltips.tsx). */
+  max-width: min(30em, calc(100vw - 20px));
+  max-height: calc(100vh - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5em 0.7em;
   background: #2b2433;
   color: white;
   border-radius: 0.3em;
   font-size: 0.9em;
   line-height: 1.3;
+  white-space: pre-line;
   pointer-events: none;
+}
+/* Opened by a tap: it can be scrolled, and tapped away. */
+.tooltip.touch {
+  pointer-events: auto;
 }

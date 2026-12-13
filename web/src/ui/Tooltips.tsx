@@ -7,7 +7,12 @@ import React from "react";
 const HOVER_DELAY_MS = 700;
 const NEXT_DELAY_MS = 150;
 
-type Tip = { text: string; rect: DOMRect };
+// The tooltip stays at least this far (px) from every edge of the screen, and is never bigger than that
+// leaves room for; a text still too long for it scrolls inside it (on touch screens).
+const MARGIN = 10;
+const GAP = 6;
+
+type Tip = { text: string; rect: DOMRect; touch: boolean };
 
 export default function Tooltips() {
   const [tip, setTip] = React.useState<Tip | null>(null);
@@ -16,7 +21,8 @@ export default function Tooltips() {
 
   React.useEffect(() => {
     const find = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tip]") : null);
-    const show = (el: HTMLElement) => setTip({ text: el.dataset.tip!, rect: el.getBoundingClientRect() });
+    const show = (el: HTMLElement, touch = false) =>
+      setTip({ text: el.dataset.tip!, rect: el.getBoundingClientRect(), touch });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let current: HTMLElement | null = null;
     let showing = false;
@@ -43,9 +49,11 @@ export default function Tooltips() {
     };
     const click = (e: MouseEvent) => {
       if ((e as PointerEvent).pointerType === "mouse") return;
+      // Taps inside the tooltip (to scroll a long one) leave it be.
+      if (e.target instanceof Element && e.target.closest(".tooltip")) return;
       const el = find(e);
       // Taps on the board act on the game; only the panels get tap-tooltips.
-      if (el && !el.closest("svg")) show(el);
+      if (el && !el.closest("svg")) show(el, true);
       else setTip(null);
     };
     // Pressing (to play) or scrolling gets the tooltip out of the way; a mouse resting on the same
@@ -57,14 +65,18 @@ export default function Tooltips() {
     document.addEventListener("pointerover", over);
     document.addEventListener("pointerdown", press);
     document.addEventListener("click", click);
-    document.addEventListener("scroll", hide, true);
+    // Scrolling the page hides the tooltip; scrolling a long tooltip itself doesn't.
+    const scroll = (e: Event) => {
+      if (!(e.target instanceof Element && e.target.closest(".tooltip"))) hide();
+    };
+    document.addEventListener("scroll", scroll, true);
     document.documentElement.addEventListener("pointerleave", leave);
     return () => {
       clearTimeout(timer);
       document.removeEventListener("pointerover", over);
       document.removeEventListener("pointerdown", press);
       document.removeEventListener("click", click);
-      document.removeEventListener("scroll", hide, true);
+      document.removeEventListener("scroll", scroll, true);
       document.documentElement.removeEventListener("pointerleave", leave);
     };
   }, []);
@@ -72,15 +84,26 @@ export default function Tooltips() {
   React.useLayoutEffect(() => {
     if (!tip || !ref.current) return setBox(null);
     const { width, height } = ref.current.getBoundingClientRect();
-    const left = Math.max(4, Math.min(tip.rect.left, window.innerWidth - width - 4));
-    const below = tip.rect.bottom + 6;
-    const top = below + height > window.innerHeight ? Math.max(4, tip.rect.top - height - 6) : below;
+    const maxLeft = window.innerWidth - width - MARGIN;
+    const left = Math.max(MARGIN, Math.min(tip.rect.left, maxLeft));
+    const below = tip.rect.bottom + GAP;
+    const above = tip.rect.top - height - GAP;
+    // Under the element if it fits there, else over it, else as high as the screen allows.
+    let top: number;
+    if (below + height + MARGIN <= window.innerHeight) top = below;
+    else if (above >= MARGIN) top = above;
+    else top = Math.max(MARGIN, window.innerHeight - height - MARGIN);
     setBox({ left, top });
   }, [tip]);
 
   if (!tip) return null;
   return (
-    <div ref={ref} className="tooltip" role="tooltip" style={{ left: box?.left ?? 0, top: box?.top ?? 0, visibility: box ? "visible" : "hidden" }}>
+    <div
+      ref={ref}
+      className={tip.touch ? "tooltip touch" : "tooltip"}
+      role="tooltip"
+      style={{ left: box?.left ?? 0, top: box?.top ?? 0, visibility: box ? "visible" : "hidden" }}
+    >
       {tip.text}
     </div>
   );
