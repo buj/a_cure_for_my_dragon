@@ -13,7 +13,10 @@ export type LogRow = { text: string; at: number };
 
 // A line of the log that isn't about what happened in the game. `at`: the length of the history when
 // it was said, so that it comes before what its answer led to.
-export type UiLine = { at: number; text: string };
+//
+// `bot`: the bot's action begins here (it has no text of its own): what the game wrote for it, up to the
+// next line, is marked with a 🤖.
+export type UiLine = { at: number; text: string; bot?: true };
 
 // A result of the dice in words.
 function drawnStr(d: Drawn): string {
@@ -106,15 +109,18 @@ function entryLines(entry: HistoryEntry): string[] {
 export function buildLog(lines: UiLine[], history: HistoryEntry[]): LogRow[] {
   const out: LogRow[] = [];
   let done = 0;
+  // What the next entries are marked with: a 🤖 after the line that says the bot acts (not a turn's marker).
+  let mark = "";
   const upTo = (n: number) => {
     for (; done < Math.min(n, history.length); done++) {
-      for (const text of entryLines(history[done]!)) out.push({ text, at: done });
+      for (const text of entryLines(history[done]!)) out.push({ text: text.startsWith("—") ? text : mark + text, at: done });
     }
   };
   for (const line of lines) {
     // The history up to where the line was said comes before it.
     upTo(line.at);
-    out.push({ text: line.text, at: line.at });
+    mark = line.bot ? "🤖 " : "";
+    if (!line.bot) out.push({ text: line.text, at: line.at });
   }
   upTo(history.length);
   return out;

@@ -87,8 +87,8 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         historyLength = view.history.length;
         update((u) => ({ ...u, view, world: view.world }));
       },
-      log: (text) => {
-        lines = [...lines, { at: historyLength, text }];
+      log: (text, bot) => {
+        lines = [...lines, bot ? { at: historyLength, text: "", bot: true } : { at: historyLength, text }];
         update((u) => ({ ...u, lines }));
       },
       over: (ended) => update((u) => ({ ...u, ended })),

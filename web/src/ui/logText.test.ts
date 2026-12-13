@@ -76,6 +76,22 @@ describe("buildLog", () => {
     ]);
   });
 
+  it("marks what the game wrote for the bot's action with a bot, and the turn's marker not", () => {
+    const history: HistoryEntry[] = [
+      ...setup,
+      { turn: 1, event: { kind: "moved", pos: pos(-4, 1) } },
+      { turn: 1, event: { kind: "collected", resource: AlchemicalResource.Waterlily } },
+    ];
+    // The bot acts (it has no text of its own); later the player's own line.
+    const lines: UiLine[] = [{ at: 4, text: "", bot: true }, { at: 6, text: "▶ visit the village at (-2, 0)" }];
+    expect(buildLog(lines, history).slice(1)).toEqual([
+      "🤖 Moved to (-4, 1).",
+      "— Turn 1 —",
+      "🤖 Collected 🌺 (as much as fits).",
+      "▶ visit the village at (-2, 0)",
+    ]);
+  });
+
   it("marks the turn after leaving a cave", () => {
     const history: HistoryEntry[] = [...setup, { turn: 5, event: { kind: "leftCave", from: pos(0, 11), to: pos(1, 11) } }];
     expect(buildLog([], history).slice(1)).toEqual(["You come out of the cave at (1, 11).", "— Turn 5 —"]);

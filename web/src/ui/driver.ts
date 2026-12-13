@@ -156,7 +156,7 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     }
     if (answer.kind === "bot") {
       ui.checkpoint();
-      ui.log("🤖 The bot plays an action.");
+      ui.log("", true);
       game = s.turn.bot();
       continue;
     }

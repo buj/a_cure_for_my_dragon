@@ -154,7 +154,7 @@ export default function App() {
               <button
                 disabled={view === null}
                 title="Downloads the game so far (its whole history, and how it ended) as a JSON file."
-                onClick={() => downloadExport(buildExport({ log: game.log.map((row) => row.text), view, ended: game.ended, seed: gameSeed }))}
+                onClick={() => downloadExport(buildExport({ view, ended: game.ended, seed: gameSeed }))}
               >
                 💾 Export this game
               </button>
