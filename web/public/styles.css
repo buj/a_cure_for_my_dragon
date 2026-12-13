@@ -62,4 +62,14 @@ h4, h5, h6 {
 
 body {
   overflow: hidden;
+  margin: 0;
+}
+
+/* The app fills the visible window. On phones, 100vh is the height with the browser's address bar
+   hidden, so the bottom of the page ends up under the bar; dvh follows the bar as it shows or hides. */
+.app {
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0.5em;
 }

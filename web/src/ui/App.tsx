@@ -59,7 +59,7 @@ export default function App() {
   }, [game]);
 
   return (
-    <div className="app" style={{ display: "flex", flexDirection: "column", height: "95vh" }}>
+    <div className="app" style={{ display: "flex", flexDirection: "column" }}>
       <div className="controlPanel">
         <div style={{ position: "relative" }}>
           <button onClick={() => setMenuOpen((open) => !open)} aria-expanded={menuOpen}>
