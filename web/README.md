@@ -28,7 +28,7 @@ A Vite + React app that runs the Par game (`../par-app`: the game in `../par` an
     same menu loads such a file (or a bare save) again (`src/ui/loadGame.ts`); a file from other rules
     (`RULES_VERSION` in `exportGame.ts`, to be raised when a change to the rules stops old games from
     replaying) is refused;
-  - every row of the log has a ⟲ button that plays the game again from there (`replay` in `driver.ts`,
+  - every row of the log has a ⟲ button that replays the game from there (`replay` in `driver.ts`,
     and `../par/src/dragon/Replay.par`): the game shows each recorded action in turn (⏭ skips to the
     last), and when it is back at the last move you play on. A history that doesn't replay (the rules
     changed) says so, and the game carries on from where it was;

@@ -5,6 +5,7 @@ import React from "react";
 import type { Advice } from "../engine/data";
 import type { GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
+import type { SavedState } from "../engine/protocol";
 import { play, replay, resume, watch } from "./driver";
 import { buildLog, type BotRanges, type LogRow } from "./logText";
 import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
@@ -18,7 +19,7 @@ export type Start =
   | { kind: "load"; save: Save; n: number }
   // A game that is played again from event `from` (see `replay` in driver.ts), then carried on: `save` is
   // the game as it is, to come back to.
-  | { kind: "replay"; seed: string; save: Save; from: number; n: number };
+  | { kind: "replay"; seed: string; save: Save; from: number; snapshot?: SavedState; n: number };
 
 export type GameUi = {
   world: World | null;
@@ -42,12 +43,17 @@ const empty: GameUi = { world: null, view: null, ask: null, bot: [], ended: null
 const AUTOPLAY_DELAY_MS = 350;
 // How long a replay waits between actions, unless it is skipped to the end.
 const REPLAY_DELAY_MS = 600;
+// States of the game are kept to start a replay from (see `snapshotFor`), this many events apart at most: a
+// state is big, and a replay then has no more than this to play before the point it was asked for.
+const SNAPSHOT_EVERY = 20;
 
 export function useGame(program: ParProgram | null, start: Start | null, autoCollect: React.RefObject<boolean>) {
   const [ui, setUi] = React.useState<GameUi>(empty);
   // Whether the replay in progress is to go on without pauses; and the game as it was last saved.
   const skipping = React.useRef(false);
   const lastSave = React.useRef<Save | null>(null);
+  // States the game went through, when its history was `at` long, the shortest first.
+  const snapshots = React.useRef<Array<{ at: number; state: SavedState }>>([]);
 
   React.useEffect(() => {
     if (program === null || start === null) return;
@@ -64,12 +70,22 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     let botFrom: number | null = null;
     const seed = start.kind === "load" ? start.save.seed : start.seed;
     if (start.kind === "load") lastSave.current = start.save;
+    // (A replay goes on with the states of the game it replays; any other start is another game.)
+    if (start.kind !== "replay") snapshots.current = [];
+    const keep = (at: number, state: SavedState) => {
+      const list = snapshots.current;
+      const i = list.findIndex((s) => s.at === at);
+      if (i >= 0) list[i] = { at, state };
+      else if (!list.some((s) => Math.abs(s.at - at) < SNAPSHOT_EVERY)) snapshots.current = [...list, { at, state }].sort((a, b) => a.at - b.at);
+    };
     const marks: number[] = [];
     setUi({ ...empty, bot, replaying: start.kind === "replay" });
     const bridge: Bridge = {
       board: (world) => update((u) => ({ ...u, world })),
       show: (view) => {
         historyLength = view.history.length;
+        // (After an undo, the states from the undone part are another game's.)
+        if (start.kind !== "replay") snapshots.current = snapshots.current.filter((s) => s.at <= historyLength);
         // The bot's action is done: what it wrote is what the history gained.
         if (botFrom !== null && historyLength > botFrom) bot = [...bot, [botFrom, historyLength]];
         botFrom = null;
@@ -90,8 +106,10 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         if (!live) return;
         const save: Save = { version: 3, state, bot, seed };
         lastSave.current = save;
+        keep(historyLength, state);
         localStorage.setItem(SAVE_KEY, JSON.stringify(save));
       },
+      snapshot: (at, state) => keep(at, state),
       replayPause: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(live), skipping.current ? 0 : REPLAY_DELAY_MS)),
       endReplay: (note) => {
         // Back to the game as it was (and a note, if the replay didn't go through).
@@ -114,7 +132,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
       start.kind === "load"
         ? resume(program, start.save.state, bridge)
         : start.kind === "replay"
-          ? replay(program, start.seed, start.save.state, start.from, bridge)
+          ? replay(program, start.seed, start.save.state, start.from, start.snapshot, bridge)
           : start.kind === "bot"
             ? watch(program, start.seed, bridge)
             : play(program, start.seed, bridge);
@@ -167,5 +185,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
   };
   // The game as it was last saved, to replay it from.
   const snapshot = () => lastSave.current;
-  return { ...ui, log, skipReplay, snapshot, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
+  // The latest state the game is known to have gone through at or before event `at`, to start a replay from.
+  const snapshotFor = (at: number): SavedState | undefined => [...snapshots.current].reverse().find((s) => s.at <= at)?.state;
+  return { ...ui, log, skipReplay, snapshot, snapshotFor, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
 }

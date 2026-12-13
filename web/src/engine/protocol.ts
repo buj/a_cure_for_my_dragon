@@ -130,15 +130,18 @@ export async function newGame(program: ParProgram, seed: string): Promise<{ worl
 }
 
 // Replaying a recorded game: from the seed it began with and the state its history is taken from, at the
-// last point at or before event `from` where an action had just been completed. Either the history
-// doesn't make sense (the index of the event where it falls apart), or the replay is running.
+// last point at or before event `from` where an action had just been completed. With `snapshot`, a state
+// the game went through before, the events before it are not played again. Either the history doesn't make
+// sense (the index of the event where it falls apart), or the replay is running.
 export async function startReplay(
   program: ParProgram,
   seed: string,
   state: SavedState,
-  from: number
+  from: number,
+  snapshot?: SavedState
 ): Promise<{ kind: "diverged"; at: number } | { kind: "running"; running: G.Running }> {
-  const started = await G.ReplayGame(program, seed).state(state).from(from).next();
+  const asked = G.ReplayGame(program, seed).state(state);
+  const started = await (snapshot === undefined ? asked.from(from) : asked.snapshot(snapshot).from(from)).next();
   if (started.kind === "diverged") return { kind: "diverged", at: started.value };
   return { kind: "running", running: started.rest };
 }

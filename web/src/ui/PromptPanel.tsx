@@ -11,7 +11,7 @@ export default function PromptPanel(props: {
   error: string | null;
   // Something to tell about (a replay that couldn't go through).
   note: string | null;
-  // Plays the game again from a row of the log (not offered while one is being played, or without it).
+  // Replays the game from a row of the log (not offered while one is being replayed, or without a seed).
   onReplay: ((at: number) => void) | null;
 }) {
   const { log, ask, ended, error, note, onReplay } = props;
@@ -28,7 +28,7 @@ export default function PromptPanel(props: {
           <div key={i} className="historyEntry logRow">
             {row.text}
             {onReplay && (
-              <button className="replayFrom" title="Play the game again from here" onClick={() => onReplay(row.at)}>
+              <button className="replayFrom" title="Replay the game again from this point" onClick={() => onReplay(row.at)}>
                 ⟲
               </button>
             )}

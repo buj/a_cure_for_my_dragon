@@ -623,28 +623,28 @@ export function Play$(env: {  }): Cont<Play> {
   return (h) => Assisted$({  })(h);
 }
 
-export class RunningRestMore extends Linear {
+export class RunningRestRestMore extends Linear {
   public constructor(h: ParHandle, private readonly env: {  }) {
     super(h);
   }
   public next(): Running {
-    const h = this.use("RunningRestMore.next");
+    const h = this.use("RunningRestRestMore.next");
     h.signal("next");
     return Running$(this.env)(h);
   }
   public quit(): void {
-    const h = this.use("RunningRestMore.quit");
+    const h = this.use("RunningRestRestMore.quit");
     h.signal("quit");
     h.end();
   }
 }
 
-export class RunningRest extends Linear {
+export class RunningRestRest extends Linear {
   public constructor(h: ParHandle, private readonly env: {  }) {
     super(h);
   }
-  public async next(): Promise<{ kind: "diverged"; value: number } | { kind: "done"; value: D.Raw } | { kind: "more"; rest: RunningRestMore }> {
-    const h = this.use("RunningRest.next");
+  public async next(): Promise<{ kind: "diverged"; value: number } | { kind: "done"; value: D.Raw } | { kind: "more"; rest: RunningRestRestMore }> {
+    const h = this.use("RunningRestRest.next");
     const tag = await h.case();
     switch (tag) {
       case "diverged": {
@@ -658,16 +658,28 @@ export class RunningRest extends Linear {
         return { kind: "done" as const, value };
       }
       case "more": {
-        return { kind: "more" as const, rest: ((x: ParHandle) => new RunningRestMore(x, this.env))(h) };
+        return { kind: "more" as const, rest: ((x: ParHandle) => new RunningRestRestMore(x, this.env))(h) };
       }
       default:
-        throw new Error(`RunningRest.next: unexpected ${tag}`);
+        throw new Error(`RunningRestRest.next: unexpected ${tag}`);
     }
   }
 }
 
-// The game as it stands (its view), then either the replay is over (and the state to carry on
-// playing from), it fell apart, or the player asks for the next unit.
+export class RunningRest extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public async receive(): Promise<[D.Raw, RunningRestRest]> {
+    const h = this.use("RunningRest.receive");
+    const value = D.raw(await h.receiveData());
+    return [value, ((x: ParHandle) => new RunningRestRest(x, this.env))(h)];
+  }
+}
+
+// The game as it stands (its view, and its state: a point to start a replay from later), then either the
+// replay is over (and the state to carry on playing from), it fell apart, or the player asks for the next
+// unit.
 export function Running$(env: {  }): Cont<Running> {
   return (h) => new Running(h, env);
 }
@@ -711,6 +723,18 @@ export class Replay extends Linear {
   }
 }
 
+export class ReplayAskStateSnapshot extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public from(value: number): Replay {
+    const h = this.use("ReplayAskStateSnapshot.from");
+    h.signal("from");
+    h.sendData(D.encodeNat(value));
+    return Replay$({  })(h);
+  }
+}
+
 export class ReplayAskState extends Linear {
   public constructor(h: ParHandle, private readonly env: {  }) {
     super(h);
@@ -721,10 +745,17 @@ export class ReplayAskState extends Linear {
     h.sendData(D.encodeNat(value));
     return Replay$({  })(h);
   }
+  public snapshot(value: D.Raw): ReplayAskStateSnapshot {
+    const h = this.use("ReplayAskState.snapshot");
+    h.signal("snapshot");
+    h.sendData(D.encodeRaw(value));
+    return ((x: ParHandle) => new ReplayAskStateSnapshot(x, this.env))(h);
+  }
 }
 
 // Plays a game again from its history: give the seed it began with, then the state its history is taken
-// from (a state from `.save`), then the event to start from.
+// from (a state from `.save`), then the event to start from; or first a state the game went through
+// before (a state from `.save` too), to start from it instead of from the beginning.
 export function ReplayAsk$(env: {  }): Cont<ReplayAsk> {
   return (h) => new ReplayAsk(h, env);
 }

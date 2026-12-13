@@ -57,16 +57,30 @@ export async function watch(program: ParProgram, seed: string, ui: Bridge): Prom
 // had just been completed), one action at a time, until the game is where it was saved. Then play goes on
 // from there. If the history can't be replayed (the rules changed since it was recorded), the game carries
 // on from where it was saved, and says so.
-export async function replay(program: ParProgram, seed: string, state: SavedState, from: number, ui: Bridge): Promise<void> {
-  const started = await startReplay(program, seed, state, from);
+export async function replay(
+  program: ParProgram,
+  seed: string,
+  state: SavedState,
+  from: number,
+  snapshot: SavedState | undefined,
+  ui: Bridge
+): Promise<void> {
+  // From a state the game went through before, if there is one (the replay is then short to get going);
+  // if the history doesn't fit it, from the beginning.
+  let started = await startReplay(program, seed, state, from, snapshot);
+  if (started.kind === "diverged" && snapshot !== undefined) started = await startReplay(program, seed, state, from);
   if (started.kind === "diverged") {
     ui.endReplay(`⚠️ This game can't be replayed by this version of the game (it falls apart at event ${started.at}).`);
     return resume(program, state, ui);
   }
   let running = started.running;
   for (;;) {
-    const [view, rest] = running.receive();
-    ui.show(await readView(view));
+    const [view, withState] = running.receive();
+    const shown = await readView(view);
+    const [here, rest] = await withState.receive();
+    ui.show(shown);
+    // (Each step passed is a state a later replay can start from.)
+    ui.snapshot(shown.history.length, here);
     const next = await rest.next();
     if (next.kind === "done") {
       ui.endReplay(null);

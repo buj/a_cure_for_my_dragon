@@ -36,9 +36,10 @@ export {
     .running Running,
   }
 
-  // The game as it stands (its view), then either the replay is over (and the state to carry on
-  // playing from), it fell apart, or the player asks for the next unit.
-  type Running = iterative@step (Game.View) either {
+  // The game as it stands (its view, and its state: a point to start a replay from later), then either the
+  // replay is over (and the state to carry on playing from), it fell apart, or the player asks for the next
+  // unit.
+  type Running = iterative@step (Game.View) (State) either {
     .done(State)!,
     .diverged(Nat)!,
     .more choice {
@@ -439,6 +440,7 @@ def Play = [state, events, final, index] chan player {
   let failed: Bool = .false!
   player.begin@step
   player(ViewOf(state))
+  player(state)
   if failed => {
     player.diverged(index)
     player!

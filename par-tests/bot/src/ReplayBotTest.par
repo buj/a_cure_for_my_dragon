@@ -53,7 +53,7 @@ def Drive = [game] do {
   let steps: Nat = 0
 } in Nat.Repeat(1000).begin.case {
   .end! => do {
-    let (_) rest = game
+    let (_) (_) rest = game
   } in rest.case {
     .done(_)! => .gaveUp!,
     .diverged(_)! => .gaveUp!,
@@ -62,7 +62,7 @@ def Drive = [game] do {
     } in .gaveUp!,
   },
   .step more => do {
-    let (_) rest = game
+    let (_) (_) rest = game
   } in rest.case {
     .done(state)! => .done(state, steps)!,
     .diverged(at)! => .diverged at,

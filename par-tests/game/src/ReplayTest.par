@@ -61,7 +61,7 @@ def Drive = [game] do {
   let steps: Nat = 0
 } in Nat.Repeat(300).begin.case {
   .end! => do {
-    let (_) rest = game
+    let (_) (_) rest = game
   } in rest.case {
     .done(_)! => .gaveUp!,
     .diverged(_)! => .gaveUp!,
@@ -70,7 +70,7 @@ def Drive = [game] do {
     } in .gaveUp!,
   },
   .step more => do {
-    let (_) rest = game
+    let (_) (_) rest = game
   } in rest.case {
     .done(state)! => .done(state, steps)!,
     .diverged(at)! => .diverged at,
@@ -139,6 +139,53 @@ def TestAHistoryThatDoesNotReplay: [Test] ! = [test] do {
       Drive(game).case {
         .done _ => { test.check("another seed: it falls apart", .false!) }
         .diverged _ => { test.check("another seed: it falls apart", .true!) }
+        .gaveUp! => { test.check("it ends", .false!) }
+      }
+    }
+  }
+} in !
+
+// The game after its first two actions: a state it went through.
+dec Early : State
+def Early = Step(Step(Base, box [a] a == .move (-3, 0)!), box [a] a == .village (-2, 0)!)
+
+def TestReplayFromAStateTheGameWentThrough: [Test] ! = [test] do {
+  let all = List.Length(State.Fields(Played).history)
+  let known = List.Length(State.Fields(Early).history)
+  Replay.From(Early, Played, 0).case {
+    .diverged(_)! => { test.check("a replay", .false!) }
+    .running game => {
+      // The replay starts from that state, and says so: the first state it gives is it.
+      let (_) (first) rest = game
+      test.check("it starts from the state it was given", first == Early)
+      rest.case {
+        .done(_)! => { test.check("it has something to replay", .false!) }
+        .diverged(_)! => { test.check("it holds together", .false!) }
+        .more next => {
+          let again = next.next
+          Drive(again).case {
+            .done(state, steps)! => {
+              test.check("it ends in the state the history was taken from", state == Played)
+              // (One unit was played before `Drive` took over.)
+              test.check("with the events before the snapshot left out", steps + 1 == all - known)
+            }
+            .diverged _ => { test.check("it holds together", .false!) }
+            .gaveUp! => { test.check("it ends", .false!) }
+          }
+        }
+      }
+    }
+  }
+} in !
+
+def TestAStateFromAnotherGameIsRefused: [Test] ! = [test] do {
+  // Not a state the game went through: its history isn't the beginning of the one being replayed.
+  Replay.From(Step(Base, box [a] a == .move (-3, 1)!), Played, 0).case {
+    .diverged(at)! => { test.check("refused at the start", at == 0) }
+    .running game => {
+      Drive(game).case {
+        .done _ => { test.check("it is refused", .false!) }
+        .diverged _ => { test.check("it is refused", .true!) }
         .gaveUp! => { test.check("it ends", .false!) }
       }
     }

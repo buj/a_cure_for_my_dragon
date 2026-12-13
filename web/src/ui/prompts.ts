@@ -55,6 +55,8 @@ export interface Bridge {
   autoCollect(): boolean;
   // The bot's advice for this turn (null once something is done).
   hint(advice: Advice | null): void;
+  // A state the game went through, when its history was this long: a point to start a later replay from.
+  snapshot(at: number, state: SavedState): void;
   // A replay goes on after a pause (a short one, none when skipping); false if it was abandoned.
   replayPause(): Promise<boolean>;
   // The replay is over: the game goes on from where it was (with a note, if the replay stopped early).

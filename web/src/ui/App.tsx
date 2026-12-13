@@ -71,12 +71,12 @@ export default function App() {
     setStart((s) => ({ kind: "load", save: loaded.save, n: (s?.n ?? 0) + 1 }));
   };
 
-  // Plays the game again from a row of the log, and then goes on from where it was.
+  // Replays the game from a row of the log, and then goes on from where it was.
   const replayFrom = (at: number) => {
     const save = game.snapshot();
     const seed = save?.seed ?? gameSeed;
     if (save === null || seed === undefined) return;
-    setStart((s) => ({ kind: "replay", seed, save, from: at, n: (s?.n ?? 0) + 1 }));
+    setStart((s) => ({ kind: "replay", seed, save, from: at, snapshot: game.snapshotFor(at), n: (s?.n ?? 0) + 1 }));
   };
 
   React.useEffect(() => {

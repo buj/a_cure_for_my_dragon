@@ -30,10 +30,14 @@ export {
   dec Sandbox : [String] Play
 
   // Plays a game again from its history: give the seed it began with, then the state its history is taken
-  // from (a state from `.save`), then the event to start from.
+  // from (a state from `.save`), then the event to start from; or first a state the game went through
+  // before (a state from `.save` too), to start from it instead of from the beginning.
   type ReplayAsk = choice {
     .state(State) => choice {
       .from(Nat) => Replay.Replay,
+      .snapshot(State) => choice {
+        .from(Nat) => Replay.Replay,
+      },
     },
   }
 
@@ -57,6 +61,13 @@ def ReplayGame = [seed] chan player {
       player.case {
         .from(from) => {
           player <> Replay.Start(seed, state, from)
+        }
+        .snapshot(snapshot) => {
+          player.case {
+            .from(from) => {
+              player <> Replay.From(snapshot, state, from)
+            }
+          }
         }
       }
     }
