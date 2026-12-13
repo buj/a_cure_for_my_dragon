@@ -794,12 +794,15 @@ def MarketWeight = [state] do {
 }
 
 // Building a production building next to the bot, when no building for the good can still be
-// reached soon: if a recipe needs the good, or (with rubies to spare) to sell it. Every building
-// adds free hexes to collect from.
+// reached soon (with free hexes left around it for more than one visit): if a recipe needs the
+// good, or (with rubies to spare) to sell it. Every building adds free hexes to collect from.
 dec BuildWeight : [State, Types.Resource, box [Types.Pos] Option<Nat>] Nat
 def BuildWeight = [state, r, turnsTo] do {
   let world = State.Fields(state).world
-  let near: box [box [Option<World.Object>] Bool] Bool = box [what] List.Any(Where(world, what), box [b] turnsTo(b) is .some t and t <= 2)
+  let board = BoardOf(world)
+  let character = State.Fields(state).character
+  let near: box [box [Option<World.Object>] Bool] Bool = box [what] List.Any(Where(world, what), box [b]
+    turnsTo(b) is .some t and t <= 2 and List.Length(Stands(board, character, b)) >= 2)
   let rubies = Rubies(state)
   let room = Nat.Max(0, Capacity(state) - Inventory.GoodsOf(Inv(state), r))
 } in if {
