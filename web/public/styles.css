@@ -91,3 +91,20 @@ body {
     font-size: 1.3em;
   }
 }
+
+[data-tip] {
+  cursor: help;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 200;
+  max-width: min(22em, 80vw);
+  padding: 0.4em 0.6em;
+  background: #2b2433;
+  color: white;
+  border-radius: 0.3em;
+  font-size: 0.9em;
+  line-height: 1.3;
+  pointer-events: none;
+}

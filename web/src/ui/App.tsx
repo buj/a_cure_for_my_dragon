@@ -4,6 +4,7 @@ import { loadProgram, type ParProgram } from "../engine/par";
 // copy of an older compiled game (whose protocol the new code doesn't match).
 import pvmUrl from "../engine/dragon.pvm?url";
 import Board from "./Board";
+import Tooltips from "./Tooltips";
 import PromptPanel from "./PromptPanel";
 import { readSave, useGame, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
@@ -156,6 +157,7 @@ export default function App() {
           </div>
         </div>
       </div>
+      <Tooltips />
     </div>
   );
 }

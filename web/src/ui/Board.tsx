@@ -5,6 +5,7 @@ import type { Action } from "../engine/data";
 import { Artifact, Position, WorldObjectType, type World } from "../engine/model";
 import type { Ask } from "./prompts";
 import { alchemyStr, dialectStr } from "./text";
+import { artifactRule, rules } from "./rules";
 
 class Vector2d {
   public constructor(public x: number, public y: number) {}
@@ -43,9 +44,10 @@ function svgCoords(svg: SVGSVGElement, event: React.PointerEvent): Vector2d {
   return new Vector2d(t.x, t.y);
 }
 
-function Mark(props: { at: Vector2d; size?: number; opacity?: number; children: React.ReactNode }) {
+function Mark(props: { at: Vector2d; size?: number; opacity?: number; tip?: string; children: React.ReactNode }) {
   return (
     <text
+      data-tip={props.tip}
       x={props.at.x}
       y={props.at.y}
       opacity={props.opacity}
@@ -62,7 +64,7 @@ function worldElements(world: World, turn: number, wizard: Position | null) {
   return world.listHexes().flatMap(({ pos, value: cell }) => {
     const c = centerOf(pos);
     const key = `${pos.x},${pos.y}`;
-    if (cell.isStartingPosition && cell.object === undefined) return [<Mark key={key} at={c}>🐉</Mark>];
+    if (cell.isStartingPosition && cell.object === undefined) return [<Mark key={key} at={c} tip={rules.home}>🐉</Mark>];
     if (cell.object === undefined) return [];
     switch (cell.object.type) {
       case WorldObjectType.PreviouslyVisited: {
@@ -70,14 +72,14 @@ function worldElements(world: World, turn: number, wizard: Position | null) {
         if (wizard && Position.equal(wizard, pos)) return [];
         const n = cell.object.data.turnNumber;
         return [
-          <Mark key={key} at={c} opacity={n === turn ? 1 : 0.5}>
+          <Mark key={key} at={c} opacity={n === turn ? 1 : 0.5} tip={rules.visited}>
             {n}
           </Mark>,
         ];
       }
       case WorldObjectType.ProductionBuilding:
         return [
-          <Mark key={key} at={c}>
+          <Mark key={key} at={c} tip={rules.production}>
             {alchemyStr(cell.object.data.produces)}
           </Mark>,
         ];
@@ -87,6 +89,7 @@ function worldElements(world: World, turn: number, wizard: Position | null) {
           return (
             <text
               key={`${key}/${i}`}
+              data-tip={rules.villagePage}
               x={x}
               y={c.y - hexRadius / 3}
               fontSize={hexRadius * 0.55}
@@ -179,10 +182,10 @@ export default function Board(props: {
     >
       <image href="board.svg" width="100%" height="100%" />
       {world && worldElements(world, turn, pos)}
-      {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9}>🧙</Mark>}
+      {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9} tip={rules.wizard}>🧙</Mark>}
       {lastVisitedCave && <Mark at={centerOf(lastVisitedCave)}>❌</Mark>}
       {artifacts.map((a) => (
-        <Mark key={a} at={artifactsPx[a]}>
+        <Mark key={a} at={artifactsPx[a]} tip={artifactRule[a]}>
           ☑
         </Mark>
       ))}
