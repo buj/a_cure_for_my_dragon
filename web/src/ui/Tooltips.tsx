@@ -2,6 +2,11 @@
 // (on touch screens) on tap. Drawn with fixed positioning so that the scrolling side panels don't clip it.
 import React from "react";
 
+// How long the mouse has to rest on something before its tooltip shows, so that passing over things
+// while playing doesn't pop tooltips up. Once one is showing, moving to the next shows it quicker.
+const HOVER_DELAY_MS = 700;
+const NEXT_DELAY_MS = 150;
+
 type Tip = { text: string; rect: DOMRect };
 
 export default function Tooltips() {
@@ -12,11 +17,29 @@ export default function Tooltips() {
   React.useEffect(() => {
     const find = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tip]") : null);
     const show = (el: HTMLElement) => setTip({ text: el.dataset.tip!, rect: el.getBoundingClientRect() });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let current: HTMLElement | null = null;
+    let showing = false;
+    const hide = () => {
+      clearTimeout(timer);
+      current = null;
+      showing = false;
+      setTip(null);
+    };
     const over = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
       const el = find(e);
-      if (el) show(el);
-      else setTip(null);
+      if (el === current) return;
+      clearTimeout(timer);
+      current = el;
+      setTip(null);
+      if (!el) return;
+      const wasShowing = showing;
+      showing = false;
+      timer = setTimeout(() => {
+        showing = true;
+        show(el);
+      }, wasShowing ? NEXT_DELAY_MS : HOVER_DELAY_MS);
     };
     const click = (e: MouseEvent) => {
       if ((e as PointerEvent).pointerType === "mouse") return;
@@ -25,14 +48,24 @@ export default function Tooltips() {
       if (el && !el.closest("svg")) show(el);
       else setTip(null);
     };
-    const hide = () => setTip(null);
+    // Pressing (to play) or scrolling gets the tooltip out of the way; a mouse resting on the same
+    // element afterwards doesn't bring it back until it leaves and returns.
+    const press = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") hide();
+    };
+    const leave = () => hide();
     document.addEventListener("pointerover", over);
+    document.addEventListener("pointerdown", press);
     document.addEventListener("click", click);
     document.addEventListener("scroll", hide, true);
+    document.documentElement.addEventListener("pointerleave", leave);
     return () => {
+      clearTimeout(timer);
       document.removeEventListener("pointerover", over);
+      document.removeEventListener("pointerdown", press);
       document.removeEventListener("click", click);
       document.removeEventListener("scroll", hide, true);
+      document.documentElement.removeEventListener("pointerleave", leave);
     };
   }, []);
 
