@@ -13,6 +13,8 @@ import {
   @core/Nat
   @core/String
   @rules/dragon/Character
+  @rules/dragon/Pages
+  @rules/dragon/World
   @rules/dragon/Recipes
   @rules/dragon/State
   @game/dragon/Game
@@ -42,8 +44,11 @@ def Stages = [recipes] String.Concat(List.Map(recipes, box [r] r.case {
 
 dec Report : [Nat] Bot.Result
 def Report = [seed] do {
-  let (result, recipes)! = Traced(3000, Bot.SetUp(Game.NewGame(Data.ToString(seed))), .false!)
-  let ! = Debug.Log(String.Concat(*("seed ", Data.ToString(seed), ": ", Data.ToString(result), " ", Stages(recipes))))
+  let (result, recipes, character, pages)! = Traced(3000, Bot.SetUp(Game.NewGame(Data.ToString(seed))), .false!)
+  let ! = Debug.Log(String.Concat(*(
+    "seed ", Data.ToString(seed), ": ", Data.ToString(result), " ", Stages(recipes),
+    " | ", Data.ToString(recipes), " | ", Data.ToString(character), " | ", pages,
+  )))
 } in result
 
 def Main = Summary(Nat.Range(0, 20))
@@ -65,25 +70,41 @@ def Summary = [seeds] do {
 )))
 
 
-// Plays a game as `Bot.Play` does, logging every action if `log`; gives the result and the recipes.
-dec Traced : [Nat, Game.Game, Bool] (Bot.Result, List<Recipes.Recipe>)!
+// The pages still to be had: how many are left on the wheel, and those on sale in villages (with
+// how many free hexes each village has left around it).
+dec PagesLeft : [Game.View] String
+def PagesLeft = [view] do {
+  let (wheel, _)! = view.wheel
+  let world = view.world
+  let onSale = List.FilterMap(world, box [(p, (_, object, _)!)!] if {
+    object is .some o and o is .village v and Pages.OnSale(v) is .some page => .some (page,
+      List.Count(World.Neighbours(world, p), box [(_, cell)!] World.IsFree(cell)))!,
+    else => .none!,
+  })
+} in String.Concat(*("wheel ", Data.ToString(List.Length(wheel)), " on sale ", Data.ToString(onSale)))
+
+// Plays a game as `Bot.Play` does, logging every action if `log`; gives the result, the recipes and
+// the character at the end.
+dec Traced : [Nat, Game.Game, Bool] (Bot.Result, List<Recipes.Recipe>, Character, String)!
 def Traced = [budget, game, log] Nat.Repeat(budget).begin.case {
   .end! => do {
     let (view) rest = game
     let turn = view.turn
     let recipes = view.recipes
+    let character = view.character
+    let pages = PagesLeft(view)
     let ! = Player.Quit((view) rest)
-  } in (.gaveUp turn, recipes)!,
+  } in (.gaveUp turn, recipes, character, pages)!,
   .step more => do {
     let (view) rest = game
     let turn = view.turn
   } in rest.case {
-    .won! => (.won turn, view.recipes)!,
-    .deadEnd! => (.deadEnd turn, view.recipes)!,
+    .won! => (.won turn, view.recipes, view.character, PagesLeft(view))!,
+    .deadEnd! => (.deadEnd turn, view.recipes, view.character, PagesLeft(view))!,
     .turn t => if {
       turn > 200 => do {
         let ! = t.quit
-      } in (.gaveUp turn, view.recipes)!,
+      } in (.gaveUp turn, view.recipes, view.character, PagesLeft(view))!,
       else => do {
         let state = Plan.Known(view)
         let (action, target, reason)! = Plan.Decide(state, view.actions)
@@ -101,5 +122,5 @@ def Traced = [budget, game, log] Nat.Repeat(budget).begin.case {
 }
 
 def Trace = do {
-  let (result, recipes)! = Traced(3000, Bot.SetUp(Game.NewGame("0")), .true!)
+  let (result, recipes, _, _)! = Traced(3000, Bot.SetUp(Game.NewGame("0")), .true!)
 } in Debug.Log(String.Concat(*(Data.ToString(result), " ", Stages(recipes))))

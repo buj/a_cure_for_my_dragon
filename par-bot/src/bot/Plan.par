@@ -185,7 +185,7 @@ def WantedSkills = [state] do {
   let missing: box [List<Types.Skill>] List<Types.Skill> = box [skills] List.Filter(skills, box [s] not Character.HasSkill(character, s))
   let key: List<Types.Skill> = missing(*(.heftyPockets!, .spelunking!))
 } in if {
-  key == .end! => missing(*(.negotiation!, .swiftBoots!)),
+  key == .end! => missing(*(.woodlandExplorer!, .negotiation!, .swiftBoots!)),
   else => key,
 }
 
@@ -210,7 +210,7 @@ def RubyDemand = [state] do {
   let translations = List.ForEach(unknownPages, Types.Dialects, box [acc, d]
     acc + Nat.Max(0, PagesNeeded(state, d) - Inventory.TranslatedOf(inv, d)))
   let character = State.Fields(state).character
-  let skills = List.Count(*(.heftyPockets!, .spelunking!, .negotiation!, .swiftBoots!), box [s] not Character.HasSkill(character, s))
+  let skills = List.Count(*(.heftyPockets!, .spelunking!, .woodlandExplorer!, .negotiation!, .swiftBoots!), box [s] not Character.HasSkill(character, s))
 } in prices + translations + 2 * skills
 
 // Pages held beyond what recipes with a known dialect need: what the merchant can swap.
