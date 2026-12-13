@@ -99,7 +99,10 @@ body {
 .tooltip {
   position: fixed;
   z-index: 200;
-  max-width: min(22em, 80vw);
+  max-width: min(30em, 85vw);
+  max-height: calc(100vh - 12px);
+  overflow: hidden;
+  white-space: pre-line;
   padding: 0.4em 0.6em;
   background: #2b2433;
   color: white;
