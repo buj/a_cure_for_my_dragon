@@ -48,6 +48,18 @@ describe("buildLog", () => {
     expect(buildLog(lines, setup)).toEqual(["— Turn 0 —", "↩ Undone."]);
   });
 
+  it("says what the Golden Die offered, and what the player did", () => {
+    const history: HistoryEntry[] = [
+      ...setup,
+      { turn: 3, event: { kind: "goldenDie", first: { kind: "dialect", dialect: Dialect.Mouse }, rerolled: true } },
+      { turn: 3, event: { kind: "dialect", recipe: 0, dialect: Dialect.Fish } },
+    ];
+    expect(buildLog([], history).slice(1)).toEqual([
+      "🎲 Golden Die: the first roll was 🐭; rolled again.",
+      "🎲 Recipe 0 is written in 🐟.",
+    ]);
+  });
+
   it("marks the turn after leaving a cave", () => {
     const history: HistoryEntry[] = [...setup, { turn: 5, event: { kind: "leftCave", from: pos(0, 11), to: pos(1, 11) } }];
     expect(buildLog([], history).slice(1)).toEqual(["You come out of the cave at (1, 11).", "— Turn 5 —"]);

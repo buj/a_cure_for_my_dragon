@@ -347,70 +347,6 @@ export function action(raw: Raw): Action {
   }
 }
 
-
-
-// What happened while the bot played an action (`Bot.Event` in par-bot/src/bot/Bot.par).
-export type BotEvent =
-  | { kind: "moved" | "exit"; pos: Position }
-  | { kind: "collected" | "built"; resource: AlchemicalResource }
-  | { kind: "traded"; trade: Trade }
-  | { kind: "swapped"; give: Dialect; get: Dialect }
-  | { kind: "translated"; dialect: Dialect }
-  | { kind: "learned"; skill: Skill }
-  | { kind: "dialect"; recipe: number; dialect: Dialect }
-  | { kind: "ingredients"; recipe: number; pair: [AlchemicalResource, AlchemicalResource]; amounts: [number, number] }
-  | { kind: "gave"; recipe: number; now: Recipe }
-  | { kind: "page" | "bought"; page: LostPage }
-  | { kind: "barrel"; found: InventoryOpt }
-  | { kind: "artifact"; artifact: Artifact }
-  | { kind: "emptyChest" };
-
-export function botEvent(raw: Raw): BotEvent {
-  const { tag, value } = either(raw);
-  switch (tag) {
-    case "moved":
-    case "exit":
-      return { kind: tag, pos: pos(value) };
-    case "collected":
-    case "built":
-      return { kind: tag, resource: resource(value) };
-    case "traded":
-      return { kind: "traded", trade: trade(value) };
-    case "swapped": {
-      const [give, get] = parts(value, 2);
-      return { kind: "swapped", give: dialect(give), get: dialect(get) };
-    }
-    case "translated":
-      return { kind: "translated", dialect: dialect(value) };
-    case "learned":
-      return { kind: "learned", skill: skill(value) };
-    case "dialect": {
-      const [i, d] = parts(value, 2);
-      return { kind: "dialect", recipe: nat(i), dialect: dialect(d) };
-    }
-    case "ingredients": {
-      const [i, pair, first, second] = parts(value, 4);
-      const [a, b] = parts(pair, 2);
-      return { kind: "ingredients", recipe: nat(i), pair: [resource(a), resource(b)], amounts: [nat(first), nat(second)] };
-    }
-    case "gave": {
-      const [i, r] = parts(value, 2);
-      return { kind: "gave", recipe: nat(i), now: recipe(r) };
-    }
-    case "page":
-    case "bought":
-      return { kind: tag, page: lostPage(value) };
-    case "barrel":
-      return { kind: "barrel", found: inventoryOpt(value) };
-    case "artifact":
-      return { kind: "artifact", artifact: artifact(value) };
-    case "emptyChest":
-      return { kind: "emptyChest" };
-    default:
-      return fail("Bot.Event", raw);
-  }
-}
-
 // What happened in the game (`History.Entry`): the turn, and the event. The game keeps them latest
 // first; `gameView` turns them around.
 export type HistoryEvent =
@@ -428,10 +364,42 @@ export type HistoryEvent =
   | { kind: "gave"; recipe: number; goods: PerResource }
   | { kind: "potion"; recipe: number }
   | { kind: "page" | "bought"; pos: Position; page: LostPage }
+  | { kind: "goldenDie"; first: Drawn; rerolled: boolean }
   | { kind: "barrel"; found: InventoryOpt }
   | { kind: "artifact"; artifact: Artifact }
   | { kind: "emptyChest" }
   | { kind: "leftCave" | "portal"; from: Position; to: Position };
+// A result of the dice (`History.Drawn`), as the Golden Die offered it.
+export type Drawn =
+  | { kind: "dialect"; dialect: Dialect }
+  | { kind: "pair"; pair: [AlchemicalResource, AlchemicalResource] }
+  | { kind: "amount"; amount: number }
+  | { kind: "page"; page: LostPage }
+  | { kind: "barrel"; found: InventoryOpt }
+  | { kind: "artifact"; artifact: Artifact };
+
+function drawn(raw: Raw): Drawn {
+  const { tag, value } = either(raw);
+  switch (tag) {
+    case "dialect":
+      return { kind: "dialect", dialect: dialect(value) };
+    case "pair": {
+      const [a, b] = parts(value, 2);
+      return { kind: "pair", pair: [resource(a), resource(b)] };
+    }
+    case "amount":
+      return { kind: "amount", amount: nat(value) };
+    case "page":
+      return { kind: "page", page: lostPage(value) };
+    case "barrel":
+      return { kind: "barrel", found: inventoryOpt(value) };
+    case "artifact":
+      return { kind: "artifact", artifact: artifact(value) };
+    default:
+      return fail("History.Drawn", raw);
+  }
+}
+
 export type HistoryEntry = { turn: number; event: HistoryEvent };
 
 export function historyEntry(raw: Raw): HistoryEntry {
@@ -495,6 +463,11 @@ export function historyEntry(raw: Raw): HistoryEntry {
     case "bought": {
       const [p, page] = parts(value, 2);
       event = { kind: tag, pos: pos(p), page: lostPage(page) };
+      break;
+    }
+    case "goldenDie": {
+      const [first, again] = parts(value, 2);
+      event = { kind: "goldenDie", first: drawn(first), rerolled: bool(again) };
       break;
     }
     case "barrel":

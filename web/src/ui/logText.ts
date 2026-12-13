@@ -2,13 +2,31 @@
 // game is written from it here; the log's own lines (the questions asked and the answers, hints, undo,
 // how the game ended) are kept by the UI, each with how much of the history there was when it was said.
 // `buildLog` puts the two together, in order.
-import type { HistoryEntry, HistoryEvent } from "../engine/data";
+import type { Drawn, HistoryEntry, HistoryEvent } from "../engine/data";
 import { AlchemicalResource } from "../engine/model";
 import { alchemyStr, artifactStr, dialectStr, inventoryOptStr, lostPageStr, posStr, skillStr, swapStr, tradeStr, unaryStr } from "./text";
 
 // A line of the log that isn't about what happened in the game. `at`: the length of the history when
 // it was said, so that it comes before what its answer led to.
 export type UiLine = { at: number; text: string };
+
+// A result of the dice in words.
+function drawnStr(d: Drawn): string {
+  switch (d.kind) {
+    case "dialect":
+      return dialectStr(d.dialect);
+    case "pair":
+      return d.pair.map(alchemyStr).join(" and ");
+    case "amount":
+      return String(d.amount);
+    case "page":
+      return lostPageStr(d.page);
+    case "barrel":
+      return inventoryOptStr(d.found);
+    case "artifact":
+      return artifactStr(d.artifact);
+  }
+}
 
 // What an event says in the log (nothing for the setup, whose questions and answers are in the log
 // already, and for a plain move, which the turn's marker shows).
@@ -40,6 +58,8 @@ function eventLines(e: HistoryEvent): string[] {
     }
     case "potion":
       return [`Marlon made the potion for recipe ${e.recipe}!`];
+    case "goldenDie":
+      return [`🎲 Golden Die: the first roll was ${drawnStr(e.first)}; ${e.rerolled ? "rolled again" : "kept it"}.`];
     case "page":
       return [`🎲 The village at ${posStr(e.pos)} has the page ${lostPageStr(e.page)} for sale.`];
     case "bought":

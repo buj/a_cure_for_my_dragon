@@ -545,11 +545,10 @@ export class AssistedRestTurn extends Linear {
     h.sendData(D.encodeBool(value));
     return Assisted$(this.env)(h);
   }
-  public async bot(): Promise<[D.BotEvent[], Assisted]> {
+  public bot(): Assisted {
     const h = this.use("AssistedRestTurn.bot");
     h.signal("bot");
-    const value = D.list(D.botEvent)(await h.receiveData());
-    return [value, Assisted$(this.env)(h)];
+    return Assisted$(this.env)(h);
   }
   public async hint(): Promise<[D.Advice, Assisted]> {
     const h = this.use("AssistedRestTurn.hint");

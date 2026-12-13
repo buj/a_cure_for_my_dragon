@@ -37,7 +37,6 @@ const REGISTRY: &[(&str, &str, &str, Option<&str>)] = &[
     ("Recipes.Generator", "RecipeGenerator", "D.generator", None),
     ("World", "World", "D.world", None),
     ("Character", "D.CharacterParts", "D.characterParts", None),
-    ("Bot.Event", "D.BotEvent", "D.botEvent", None),
     ("Plan.Advice", "D.Advice", "D.advice", None),
     // A saved game: the UI stores it without looking inside.
     ("State", "D.Raw", "D.raw", Some("D.encodeRaw")),

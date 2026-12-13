@@ -4,6 +4,7 @@
 export module History
 
 import {
+  @core/Bool
   @core/Nat
   dragon/Inventory
   dragon/Pages
@@ -41,10 +42,23 @@ export {
     .barrel Inventory.Inventory,
     .artifact Types.Artifact,
     .emptyChest!,
+    // The Golden Die was offered a second roll: (the first result, whether the player rolled again). The
+    // result that counts is in the event that follows (a dialect, a page, a barrel, …).
+    .goldenDie(Drawn, Bool)!,
     // Came out of a cave: (the cave, where the player stepped out). The visit took four turns.
     .leftCave(Types.Pos, Types.Pos)!,
     // Used a portal: (the portal, where the player came out).
     .portal(Types.Pos, Types.Pos)!,
+  }
+
+  // A result of the dice, as the Golden Die offered it for a second roll.
+  type Drawn = either {
+    .dialect Types.Dialect,
+    .pair (Types.Resource, Types.Resource)!,
+    .amount Nat,
+    .page Pages.LostPage,
+    .barrel Inventory.Inventory,
+    .artifact Types.Artifact,
   }
 
   // An event with the turn it happened in (a move is in the turn it begins).

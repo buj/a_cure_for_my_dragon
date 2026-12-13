@@ -21,9 +21,9 @@ export {
     .deadEnd Transformers.Ending<self@turn>,
     .turn choice {
       .act => Game.Pick<Game.Action, Game.Outcome<self@turn>>,
-      // The bot plays one action (a move, or an interaction and all that follows it), and tells
-      // what happened.
-      .bot => (List<Bot.Event>) self@turn,
+      // The bot plays one action (a move, or an interaction and all that follows it). What it did is in
+      // the game's history, like what a player does.
+      .bot => self@turn,
       // What the bot would do now, and why.
       .hint => (Plan.Advice) self@turn,
       .undo => self@turn,
@@ -82,8 +82,7 @@ def Assist = [game] chan outer {
         .bot => {
           let state = Plan.Known(view)
           let (action, _, _)! = Plan.Decide(state, view.actions)
-          let (events) game = Bot.Act(state, action, turn.act)
-          outer(events)
+          let (_) game = Bot.Act(state, action, turn.act)
           outer.loop@turn
         }
         .hint => {
