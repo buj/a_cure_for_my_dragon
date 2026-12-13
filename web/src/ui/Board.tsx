@@ -58,7 +58,7 @@ function Mark(props: { at: Vector2d; size?: number; opacity?: number; children: 
   );
 }
 
-function worldElements(world: World, turn: number) {
+function worldElements(world: World, turn: number, wizard: Position | null) {
   return world.listHexes().flatMap(({ pos, value: cell }) => {
     const c = centerOf(pos);
     const key = `${pos.x},${pos.y}`;
@@ -66,6 +66,8 @@ function worldElements(world: World, turn: number) {
     if (cell.object === undefined) return [];
     switch (cell.object.type) {
       case WorldObjectType.PreviouslyVisited: {
+        // The wizard's own hex shows the wizard, not the turn number he's standing on.
+        if (wizard && Position.equal(wizard, pos)) return [];
         const n = cell.object.data.turnNumber;
         return [
           <Mark key={key} at={c} opacity={n === turn ? 1 : 0.5}>
@@ -176,7 +178,7 @@ export default function Board(props: {
       onPointerLeave={() => setHover(null)}
     >
       <image href="board.svg" width="100%" height="100%" />
-      {world && worldElements(world, turn)}
+      {world && worldElements(world, turn, pos)}
       {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9}>🧙</Mark>}
       {lastVisitedCave && <Mark at={centerOf(lastVisitedCave)}>❌</Mark>}
       {artifacts.map((a) => (
