@@ -82,7 +82,7 @@ if ((await villageHas()) !== 1) throw new Error("the village should show its pag
 
 // The log records each question with its answer, each action, and each new turn.
 const logText = () => page.getByTestId("prompt-panel").innerText();
-for (const line of ["Set out from (-5, 0).", "— Turn 1 —", "Moved to (-4, 1).", "— Turn 2 —", "has the page"]) {
+for (const line of ["❓ Choose your starting point (one of the banners). ➜ (-5, 0)", "— Turn 1 —", "Moved to (-4, 1).", "— Turn 2 —", "has the page"]) {
   if (!(await logText()).includes(line)) throw new Error(`the log should have: ${line}`);
 }
 console.log("questions, answers and turns in the log: ok");
@@ -98,7 +98,7 @@ if ((await logText()).includes("has the page")) {
 await page.reload();
 await page.getByTestId("status").getByText('turn 2 · seed "e2e"', { exact: true }).waitFor({ timeout: 30000 });
 await expectText("Turn 2");
-await expectText("Set out from (-5, 0).");
+await expectText("❓ Choose your starting point (one of the banners). ➜ (-5, 0)");
 if ((await page.locator("#seedInput").inputValue()) !== "e2e") throw new Error("the seed box should show the game's seed");
 if ((await logText()).split("— Turn 2 —").length !== 2) throw new Error("a reload shouldn't mark the turn again");
 console.log("undo and reload (with the seed in the seed box): ok");

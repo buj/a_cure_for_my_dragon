@@ -16,12 +16,12 @@ const setup: HistoryEntry[] = [
 ];
 
 describe("buildLog", () => {
-  it("writes the setup, then turn 0", () => {
+  it("writes the setup as the questions the answers are of, then turn 0", () => {
     expect(buildLog([], setup)).toEqual([
-      "Set out from (-5, 0).",
-      "Built a 🍯 building at (0, 5).",
-      "Built a 🌺 building at (-3, 2).",
-      "Built a 🍄 building at (-8, 3).",
+      "❓ Choose your starting point (one of the banners). ➜ (-5, 0)",
+      "❓ Place the beehive 🍯 (on a mountain). ➜ (0, 5)",
+      "❓ Place the lily pond 🌺 (on a lake). ➜ (-3, 2)",
+      "❓ Place the mushroom farm 🍄 (in a forest). ➜ (-8, 3)",
       "— Turn 0 —",
     ]);
   });
@@ -76,13 +76,47 @@ describe("buildLog", () => {
     ];
     expect(buildLog([], history).slice(5)).toEqual([
       "🎲 Golden Die: the first roll was 🐭; rolled again.",
+      "❓ Marlon: what have you come for? ➜ Reveal a recipe's dialect (rubies)",
+      "❓ Whose dialect? ➜ recipe 0",
       "🎲 Recipe 0 is written in 🐟.",
     ]);
   });
 
   it("marks the turn after leaving a cave", () => {
     const history: HistoryEntry[] = [...setup, { turn: 5, event: { kind: "leftCave", from: pos(0, 11), to: pos(1, 11) } }];
-    expect(buildLog([], history).slice(5)).toEqual(["You come out of the cave at (1, 11).", "— Turn 5 —"]);
+    expect(buildLog([], history).slice(5)).toEqual(["❓ Leave the cave: where do you come out? ➜ (1, 11)", "— Turn 5 —"]);
+  });
+
+  it("writes the questions of a market, a sage and Marlon from their answers", () => {
+    const history: HistoryEntry[] = [
+      ...setup,
+      { turn: 2, event: { kind: "traded", paid: { alchemy: { Honey: 1 } }, got: { alchemy: { Mushroom: 1 } } } },
+      { turn: 2, event: { kind: "translated", dialect: Dialect.Mouse } },
+      { turn: 2, event: { kind: "learned", skill: "SwiftBoots" as never } },
+      { turn: 2, event: { kind: "dialect", recipe: 1, dialect: Dialect.Fish } },
+    ];
+    const log = buildLog([], history).slice(5);
+    expect(log).toContain("❓ The market: what do you trade? ➜ 🍯 → 🍄");
+    expect(log).toContain("❓ The sage: which page do you have translated (1💎)? ➜ a 🐭 page");
+    expect(log).toContain("❓ Learn a skill (1💎)? ➜ Swift Boots");
+    expect(log).toContain("❓ Marlon: what have you come for? ➜ Reveal a recipe's dialect (rubies)");
+    expect(log).toContain("❓ Whose dialect? ➜ recipe 1");
+  });
+
+  it("writes the way chosen in a cave from what came next, before the rolls of what was found", () => {
+    const barrel = (n: number): HistoryEntry => ({ turn: 7, event: { kind: "barrel", found: { rubies: n } } });
+    const left: HistoryEntry = { turn: 7, event: { kind: "leftCave", from: pos(0, 11), to: pos(1, 11) } };
+    // To the second barrel, and to the treasure chest (with a Golden Die roll before the artifact).
+    const second = buildLog([], [...setup, barrel(2), barrel(3), left]).slice(5);
+    expect(second).toEqual(["🎲 A barrel held 💎💎.", "❓ Which way in the cave? ➜ Right, to the second barrel", "🎲 A barrel held 💎💎💎.", "❓ Leave the cave: where do you come out? ➜ (1, 11)", "— Turn 7 —"]);
+    const treasure = buildLog([], [
+      ...setup,
+      barrel(2),
+      { turn: 7, event: { kind: "goldenDie", first: { kind: "artifact", artifact: "GoldenDie" as never }, rerolled: false } },
+      { turn: 7, event: { kind: "artifact", artifact: "LeatherBackpack" as never } },
+      left,
+    ]).slice(5);
+    expect(treasure.slice(0, 3)).toEqual(["🎲 A barrel held 💎💎.", "❓ Which way in the cave? ➜ Left, to the treasure chest", expect.stringContaining("Golden Die")]);
   });
 
   it("says how the game ended, from the history", () => {

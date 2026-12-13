@@ -31,7 +31,7 @@ await openMenu();
 await page.locator("#seedInput").fill("bot e2e");
 await page.getByText("Let the bot set up a game").click();
 await page.getByTestId("status").getByText('turn 0 · seed "bot e2e"', { exact: true }).waitFor();
-check((await logText()).includes("Set out from"), "the bot sets up");
+check((await logText()).includes("Choose your starting point"), "the bot sets up");
 
 await page.getByText("💡 Hint").click();
 await page.getByTestId("hint").waitFor();
