@@ -287,15 +287,6 @@ def Stands = [board, character, p] List.Filter(Types.Adjacent(p), box [q] if {
   else => .false!,
 })
 
-// Where the character could move next from `p` (free hexes within a move).
-dec Onward : [Board, Character, Types.Pos] Nat
-def Onward = [board, character, p] do {
-  let near = Within(board, *(p), Character.Speed(character), Passable(character))
-} in List.Count(near.keys, box [q] if {
-  q != p and board.get(q) is .some cell => World.IsFree(cell),
-  else => .false!,
-})
-
 // The free hexes one move from `p` (not counting `except`).
 dec NextStops : [Board, Character, Types.Pos, List<Types.Pos>] List<Types.Pos>
 def NextStops = [board, character, p, except] do {
@@ -305,11 +296,40 @@ def NextStops = [board, character, p, except] do {
   else => .false!,
 })
 
+// The moves on the board, worked out once per decision: from each hex where a move can start (each
+// free hex, and the bot's own), the free hexes it can end on, and (with the Portal Stone) those a
+// portal next to it leads to. Hexes used up by a trip being planned are left out with `Used`.
+type Moves = BoxMap<Types.Pos, List<Types.Pos>>
+type Used = BoxMap<Types.Pos, Nat>
+
+dec MovesOf : [State, Board] Moves
+def MovesOf = [state, board] do {
+  let f = State.Fields(state)
+  let character = f.character
+  let portals: List<Types.Pos> = if {
+    Character.HasArtifact(character, .portalStone!) => Where(f.world, box [o] o == .some .portal!),
+    else => .end!,
+  }
+  let portalExits = List.Map(portals, box [portal] (portal, Rules.PortalExits(state, portal))!)
+  let starts = .item(f.pos) List.Filter(board.keys, box [p] if {
+    board.get(p) is .some cell => World.IsFree(cell) and Character.CanTraverse(character, cell),
+    else => .false!,
+  })
+} in BoxMap.FromList(List.Map(starts, box [p] (p) Util.Append(
+  NextStops(board, character, p, .end!),
+  List.FlatMap(portalExits, box [(portal, exits)!] if { Types.AreAdjacent(p, portal) => exits, else => .end! }))))
+
+dec NoneUsed : Used
+def NoneUsed = BoxMap.New(type Types.Pos, type Nat)
+
+dec Next : [Moves, Used, Types.Pos] List<Types.Pos>
+def Next = [moves, used, p] List.Filter(moves.get(p)->Util.OrElse(.end!), box [q] used.get(q) is .none!)
+
 // After moving to `p`: how many hexes the bot could still stop on within three turns (counting up to
 // `RoomCap`). Each move must end on a free hex, so a crowded part of the board, or a corner, can
 // close in (the dead-end rule): a move into a pocket with little room is a trap.
-dec Room : [State, Board, Types.Pos] Nat
-def Room = [state, board, p] Nat.Max(0, MoveWithin(state, board, *(p), 3, RoomCap + 1).size - 1)
+dec Room : [Moves, Board, Used, Types.Pos] Nat
+def Room = [moves, board, used, p] Nat.Max(0, MoveWithin(moves, board, used, *(p), 3, RoomCap + 1).size - 1)
 
 dec RoomCap : Nat
 def RoomCap = 12
@@ -327,52 +347,46 @@ def Lifelines = [state, board] do {
   }
 } in *(marlon, home)
 
-// The board after a trip to `s` along a fastest route (`field`: turns from the bot): the hexes it
-// stops on are used up. (So a trip into a corner counts the hexes its way back out needs.)
-dec AfterTrip : [Board, Character, Field, Types.Pos] Board
-def AfterTrip = [board, character, field, s] do {
+// The hexes a trip to `s` along a fastest route (`field`: turns from the bot) stops on, and so uses
+// up. (So a trip into a corner counts the hexes its way back out needs.)
+dec AfterTrip : [Moves, Board, Field, Types.Pos] Used
+def AfterTrip = [moves, board, field, s] do {
   let p = s
+  let used = NoneUsed
 } in Nat.Repeat(60).begin.case {
-  .end! => board,
+  .end! => used,
   .step more => field.get(p).case {
-    .none! => board,
+    .none! => used,
     .some d => if {
-      d == 0 => board,
+      d == 0 => used,
       else => do {
-        let board = Visit(board, p)
+        let used = used.put(p, 0)
         let before = Nat.Max(0, d - 1)
-        let previous = List.Find(NextStops(board, character, p, .end!), box [q]
+        let previous = List.Find(Next(moves, used, p), box [q]
           field.get(q) == .some before and not Reserved(board, q))
       } in previous.case {
-        .none! => board,
+        .none! => used,
         .some q => do { let p = q } in more.loop,
       },
     },
   },
 }
 
-dec Visit : [Board, Types.Pos] Board
-def Visit = [board, p] board.get(p).case {
-  .none! => board,
-  .some(terrain, _, start)! => board.put(p, (terrain, .some .visited 0, start)!),
-}
-
 // Whether moves from `p` can still reach a hex of each of `groups` (an empty group needs nothing).
-dec Reaches : [State, Board, Types.Pos, List<List<Types.Pos>>] Bool
-def Reaches = [state, board, p, groups] do {
+dec Reaches : [Moves, Board, Used, Types.Pos, List<List<Types.Pos>>] Bool
+def Reaches = [moves, board, used, p, groups] do {
   let reached: box [BoxMap<Types.Pos, Nat>] Bool = box [seen]
     List.All(groups, box [g] g == .end! or List.Any(g, box [t] seen.get(t) is .some _))
 } in if {
   reached(BoxMap.New(type Types.Pos, type Nat).put(p, 0)) => .true!,
   else => do {
-    let character = State.Fields(state).character
     let seen = BoxMap.New(type Types.Pos, type Nat).put(p, 0)
     let frontier: List<Types.Pos> = *(p)
   } in Nat.Repeat(60).begin.case {
     .end! => .false!,
     .step more => do {
       let none: List<Types.Pos> = .end!
-      let (seen, fresh)! = List.ForEach((seen, none)!, List.FlatMap(frontier, box [q] NextStops(board, character, q, .end!)),
+      let (seen, fresh)! = List.ForEach((seen, none)!, List.FlatMap(frontier, box [q] Next(moves, used, q)),
         box [(seen, fresh)!, q] if {
           seen.get(q) is .none! and Reserved(board, q) => (seen.put(q, 0), fresh)!,
           seen.get(q) is .none! => (seen.put(q, 0), .item(q) fresh)!,
@@ -386,24 +400,15 @@ def Reaches = [state, board, p, groups] do {
   },
 }
 
-// Turns from `sources` (at 0) to each hex where a move can end, counting real moves: each turn is
-// a move to a free hex within reach, or (with the Portal Stone) a trip through a portal next to the
-// bot. (A count of steps would be wrong: a move can pass over visited hexes but not stop on them.)
-dec MoveField : [State, Board, List<Types.Pos>] Field
-def MoveField = [state, board, sources] MoveWithin(state, board, sources, 60, 1000)
+// Turns from `sources` (at 0) to each hex where a move can end, counting real moves (`Moves`). (A
+// count of steps would be wrong: a move can pass over visited hexes but not stop on them.)
+dec MoveField : [Moves, Board, List<Types.Pos>] Field
+def MoveField = [moves, board, sources] MoveWithin(moves, board, NoneUsed, sources, 60, 1000)
 
-// As `MoveField`, up to `turns` turns away, and stopping once `cap` hexes are found.
-dec MoveWithin : [State, Board, List<Types.Pos>, Nat, Nat] Field
-def MoveWithin = [state, board, sources, turns, cap] do {
-  let character = State.Fields(state).character
-  let portals: List<Types.Pos> = if {
-    Character.HasArtifact(character, .portalStone!) => Where(State.Fields(state).world, box [o] o == .some .portal!),
-    else => .end!,
-  }
-  let portalExits = List.Map(portals, box [portal] (portal, Rules.PortalExits(state, portal))!)
-  let next: box [Types.Pos] List<Types.Pos> = box [p] Util.Append(
-    NextStops(board, character, p, .end!),
-    List.FlatMap(portalExits, box [(portal, exits)!] if { Types.AreAdjacent(p, portal) => exits, else => .end! }))
+// As `MoveField`, without the `used` hexes, up to `turns` turns away, and stopping once `cap` hexes
+// are found.
+dec MoveWithin : [Moves, Board, Used, List<Types.Pos>, Nat, Nat] Field
+def MoveWithin = [moves, board, used, sources, turns, cap] do {
   let dist = List.ForEach(BoxMap.New(type Types.Pos, type Nat), sources, box [m, p] m.put(p, 0))
   let frontier = sources
   let d: Nat = 0
@@ -414,7 +419,7 @@ def MoveWithin = [state, board, sources, turns, cap] do {
     else => do {
       let d = d + 1
       let none: List<Types.Pos> = .end!
-      let (dist, fresh)! = List.ForEach((dist, none)!, List.FlatMap(frontier, next), box [(dist, fresh)!, q] if {
+      let (dist, fresh)! = List.ForEach((dist, none)!, List.FlatMap(frontier, box [p] Next(moves, used, p)), box [(dist, fresh)!, q] if {
         // A hex next to Marlon can be reached, but a route doesn't stop there on the way.
         dist.get(q) is .none! and Reserved(board, q) => (dist.put(q, d), fresh)!,
         dist.get(q) is .none! => (dist.put(q, d), .item(q) fresh)!,
@@ -844,12 +849,11 @@ def ActionPos = [action] action.case {
 // The best goal: its hex, the hexes to head for, why, and the action to take now if it's here.
 type Heading = (Types.Pos, List<Types.Pos>, Reason, Option<Game.Action>)!
 
-dec Best : [State, List<Game.Action>] Option<Heading>
-def Best = [state, actions] do {
+dec Best : [State, List<Game.Action>, Board, Moves] Option<Heading>
+def Best = [state, actions, board, moves] do {
   let f = State.Fields(state)
   let character = f.character
-  let board = BoardOf(f.world)
-  let here = MoveField(state, board, *(f.pos))
+  let here = MoveField(moves, board, *(f.pos))
   let home = World.Positions(f.world, box [(_, _, start)!] start == .chosen!)
   let turnsTo: box [Types.Pos] Option<Nat> = box [p] TurnsTo(here, Stands(board, character, p))
   let goals = List.FilterMap(Goals(state), box [(p, trip, near, reason, extra)!] do {
@@ -876,8 +880,8 @@ def Best = [state, actions] do {
   let open: box [Heading] Bool = box [(_, stands, _, local)!] if {
     local is .some _ => .true!,
     else => List.Any(stands, box [s] do {
-      let after = AfterTrip(board, character, here, s)
-    } in Room(state, after, s) >= 4 and Reaches(state, after, s, lifelines)),
+      let used = AfterTrip(moves, board, here, s)
+    } in Room(moves, board, used, s) >= 4 and Reaches(moves, board, used, s, lifelines)),
   }
   let best: box [List<(Nat, Heading)!>] Option<Heading> = box [list]
     List.Find(List.SortBy(list, box [(score, _)!] 1000000 - score), box [(_, heading)!] open(heading))
@@ -896,18 +900,17 @@ def Best = [state, actions] do {
 // takes one with plenty of room after it (`Room`), else some room (a detour wastes hexes too), and
 // from which Marlon and home can still be reached (`Lifelines`); only when no such move gets closer
 // does it take a slower one.
-dec Toward : [State, List<Game.Action>, List<Types.Pos>] Option<Game.Action>
-def Toward = [state, actions, stands] do {
+dec Toward : [State, List<Game.Action>, List<Types.Pos>, Board, Moves] Option<Game.Action>
+def Toward = [state, actions, stands, board, moves] do {
   let f = State.Fields(state)
   let character = f.character
-  let board = BoardOf(f.world)
-  let field = MoveField(state, board, stands)
+  let field = MoveField(moves, board, stands)
   let steps = Distances(board, stands, Passable(character))
   let turnsOf: box [Types.Pos] Nat = box [q] field.get(q)->Util.OrElse(1000)
   let all = List.FilterMap(actions, box [a] if { a is .move q => .some q, else => .none! })
   let allowed = List.Filter(all, box [q] List.Contains(stands, q) or not Reserved(board, q))
-  let moves = if { allowed == .end! => all, else => allowed }
-  let ranked = List.SortBy(moves, box [q] do {
+  let candidates = if { allowed == .end! => all, else => allowed }
+  let ranked = List.SortBy(candidates, box [q] do {
     let crowding = if {
       List.Contains(stands, q) => 0,
       else => List.ForEach(0, Types.Adjacent(q), box [acc, n] acc + Crowding(board.get(n))),
@@ -917,7 +920,8 @@ def Toward = [state, actions, stands] do {
   let fastest = List.First(ranked)->Option.Map(turnsOf)->Util.OrElse(1000)
   let lifelines = Lifelines(state, board)
   let safe: box [Nat, Nat] Option<Types.Pos> = box [enough, slack] List.Find(ranked, box [q]
-    turnsOf(q) <= fastest + slack and Room(state, board, q) >= enough and Reaches(state, board, q, lifelines))
+    turnsOf(q) <= fastest + slack and Room(moves, board, NoneUsed, q) >= enough
+      and Reaches(moves, board, NoneUsed, q, lifelines))
   let move: Option<Types.Pos> = if {
     safe(RoomCap, 0) is .some q => .some q,
     safe(4, 0) is .some q => .some q,
@@ -939,16 +943,14 @@ def Toward = [state, actions, stands] do {
 }
 
 // Where there's most room to move on from.
-dec Roomiest : [State, List<Game.Action>] Option<Game.Action>
-def Roomiest = [state, actions] do {
-  let character = State.Fields(state).character
-  let board = BoardOf(State.Fields(state).world)
+dec Roomiest : [State, List<Game.Action>, Board, Moves] Option<Game.Action>
+def Roomiest = [state, actions, board, moves] do {
   let lifelines = Lifelines(state, board)
 } in List.MaxBy(List.Filter(actions, box [a] a is .move _), box [a] if {
   a is .move q and Reserved(board, q) => 0,
   a is .move q => do {
-    let connected = if { Reaches(state, board, q, lifelines) => 10000, else => 0 }
-  } in 1 + connected + Room(state, board, q) * 100 + Onward(board, character, q),
+    let connected = if { Reaches(moves, board, NoneUsed, q, lifelines) => 10000, else => 0 }
+  } in 1 + connected + Room(moves, board, NoneUsed, q) * 100 + List.Length(Next(moves, NoneUsed, q)),
   else => 0,
 })
 
@@ -981,28 +983,30 @@ def Crowding = [cell] if {
 
 def Decide = [state, actions] do {
   let pos = State.Fields(state).pos
+  let board = BoardOf(State.Fields(state).world)
+  let moves = MovesOf(state, board)
   let fallback = List.Find(actions, box [a] a is .cave _ or a is .portal _)
     ->Util.OrElse(List.First(actions)->Util.OrElse(.move pos))
-} in Best(state, actions).case {
+} in Best(state, actions, board, moves).case {
   .some(p, stands, reason, local)! => local.case {
     .some action => (action, p, reason)!,
-    .none! => (Toward(state, actions, stands)->Util.OrElse(fallback), p, reason)!,
+    .none! => (Toward(state, actions, stands, board, moves)->Util.OrElse(fallback), p, reason)!,
   },
   // Nothing worth a trip: go where there's most room.
-  .none! => (Roomiest(state, actions)->Util.OrElse(fallback), pos, .wander!)!,
+  .none! => (Roomiest(state, actions, board, moves)->Util.OrElse(fallback), pos, .wander!)!,
 }
 
 def ChooseExit = [state, exits] do {
-  let character = State.Fields(state).character
   let board = BoardOf(State.Fields(state).world)
+  let moves = MovesOf(state, board)
   let first = List.First(exits)->Util.OrElse(State.Fields(state).pos)
-} in Best(state, .end!).case {
+} in Best(state, .end!, board, moves).case {
   .some(_, stands, _, _)! => do {
-    let field = MoveField(state, board, stands)
+    let field = MoveField(moves, board, stands)
     let lifelines = Lifelines(state, board)
     let roomy = List.Filter(exits, box [q] if {
       Reserved(board, q) and not List.Contains(stands, q) => .false!,
-      else => Room(state, board, q) >= 4 and Reaches(state, board, q, lifelines),
+      else => Room(moves, board, NoneUsed, q) >= 4 and Reaches(moves, board, NoneUsed, q, lifelines),
     })
     let options = if { roomy == .end! => exits, else => roomy }
   } in List.MinBy(options, box [q] field.get(q)->Util.OrElse(1000))->Util.OrElse(first),
@@ -1013,6 +1017,6 @@ def Explain = [state] do {
   let f = State.Fields(state)
   let character = f.character
   let board = BoardOf(f.world)
-  let here = MoveField(state, board, *(f.pos))
+  let here = MoveField(MovesOf(state, board), board, *(f.pos))
 } in List.Map(Goals(state), box [(p, weight, _, reason, _)!]
   (p, weight, reason, TurnsTo(here, Stands(board, character, p)))!)
