@@ -82,7 +82,7 @@ def Assist = [game] chan outer {
         .bot => {
           let state = Plan.Known(view)
           let (action, _, _)! = Plan.Decide(state, view.actions)
-          let (_) game = Bot.Act(state, action, turn.act)
+          let game = Bot.Act(state, action, turn.act)
           outer.loop@turn
         }
         .hint => {

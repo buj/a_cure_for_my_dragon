@@ -12,8 +12,6 @@ import {
   @core/Option
   @core/String
   @rules/dragon/Inventory
-  @rules/dragon/Pages
-  @rules/dragon/Recipes
   @rules/dragon/Rules
   @rules/dragon/State
   @rules/dragon/Types
@@ -24,39 +22,15 @@ import {
 }
 
 export {
-  // What happened while the bot played an action, for the log.
-  type Event = either {
-    .moved Types.Pos,
-    .collected Types.Resource,
-    .built Types.Resource,
-    .traded Rules.Trade,
-    .swapped (Types.Dialect, Types.Dialect)!,
-    .translated Types.Dialect,
-    .learned Types.Skill,
-    // A recipe's dialect was revealed: (recipe, dialect).
-    .dialect (Nat, Types.Dialect)!,
-    // A recipe's ingredients were revealed: (recipe, ingredients, first amount, second amount).
-    .ingredients (Nat, (Types.Resource, Types.Resource)!, Nat, Nat)!,
-    // Ingredients were given: (recipe, the recipe now).
-    .gave (Nat, Recipes.Recipe)!,
-    // A village revealed a page for sale.
-    .page Pages.LostPage,
-    .bought Pages.LostPage,
-    .barrel Inventory,
-    .artifact Types.Artifact,
-    .emptyChest!,
-    // Came out of a cave or a portal here.
-    .exit Types.Pos,
-  }
-
   // How a game played by the bot ended, and on which turn.
   type Result = either { .won Nat, .deadEnd Nat, .gaveUp Nat }
 
   // Plays the setup.
   dec SetUp : [<k> Game.Setup<k>] k
 
-  // Takes an action from the turn's pick, and plays out what follows.
-  dec Act : [State, Game.Action, <k> Game.Pick<Game.Action, Game.Outcome<k>>] (List<Event>) k
+  // Takes an action from the turn's pick, and plays out what follows. (What happens is in the game's
+  // history, like anything a player does.)
+  dec Act : [State, Game.Action, <k> Game.Pick<Game.Action, Game.Outcome<k>>] k
 
   // Plays a game until it ends, giving up after `budget` actions or 200 turns.
   dec Play : [Nat, Game.Game] Result
@@ -64,9 +38,6 @@ export {
   // A whole game from a seed.
   dec PlayNew : [String] Result
 }
-
-dec One : [Event] List<Event>
-def One = [e] *(e)
 
 def SetUp = [<k> setup] do {
   let (world) setup = setup
@@ -116,13 +87,13 @@ def SageOf = [action] action.case {
   .portal _ => .withChimney!,
 }
 
-dec Outcome : [State, Game.Action, <k> Game.Outcome<k>] (List<Event>) k
+dec Outcome : [State, Game.Action, <k> Game.Outcome<k>] k
 def Outcome = [state, action, <k> outcome] do {
   let at = Where(action, State.Fields(state).pos)
 } in outcome.case {
-  .moved k => (One(.moved at)) k,
-  .collected(r) k => (One(.collected r)) k,
-  .built(r) k => (One(.built r)) k,
+  .moved k => k,
+  .collected(_) k => k,
+  .built(_) k => k,
   .market m => Market(Plan.MarketPlan(state), m),
   .merchant m => Merchant(Plan.MerchantPlan(state), m),
   .sage m => Sage(Plan.SagePlan(state, SageOf(action)), m),
@@ -142,100 +113,80 @@ def Roll = [<a: data, k> reveal, reroll] reveal.case {
   },
 }
 
-dec Market : [List<Rules.Trade>, <k> Game.Market<k>] (List<Event>) k
-def Market = [plan, <k> market] do {
-  let events: List<Event> = .end!
-} in plan.begin.case {
-  .end! => (List.Reverse(events)) Player.Leave(market),
+dec Market : [List<Rules.Trade>, <k> Game.Market<k>] k
+def Market = [plan, <k> market] plan.begin.case {
+  .end! => Player.Leave(market),
   .item(trade) rest => Player.Select(market, box [t] t == trade).case {
-    .left k => (List.Reverse(events)) k,
-    .chosen(t) market => do {
-      let events = .item(.traded t) events
-    } in rest.loop,
+    .left k => k,
+    .chosen(_) market => rest.loop,
   },
 }
 
-dec Merchant : [List<(Types.Dialect, Types.Dialect)!>, <k> Game.Merchant<k>] (List<Event>) k
-def Merchant = [plan, <k> merchant] do {
-  let events: List<Event> = .end!
-} in plan.begin.case {
-  .end! => (List.Reverse(events)) Player.Leave(merchant),
+dec Merchant : [List<(Types.Dialect, Types.Dialect)!>, <k> Game.Merchant<k>] k
+def Merchant = [plan, <k> merchant] plan.begin.case {
+  .end! => Player.Leave(merchant),
   .item(swap) rest => Player.Select(merchant, box [s] s == swap).case {
-    .left k => (List.Reverse(events)) k,
-    .chosen(s) merchant => do {
-      let events = .item(.swapped s) events
-    } in rest.loop,
+    .left k => k,
+    .chosen(_) merchant => rest.loop,
   },
 }
 
-dec Sage : [List<(Types.Dialect, Option<Types.Skill>)!>, <k> Game.Sage<k>] (List<Event>) k
-def Sage = [plan, <k> sage] do {
-  let events: List<Event> = .end!
-} in plan.begin.case {
-  .end! => (List.Reverse(events)) Player.Leave(sage),
+dec Sage : [List<(Types.Dialect, Option<Types.Skill>)!>, <k> Game.Sage<k>] k
+def Sage = [plan, <k> sage] plan.begin.case {
+  .end! => Player.Leave(sage),
   .item((dialect, learn)!) rest => Player.Select(sage, box [d] d == dialect).case {
-    .left k => (List.Reverse(events)) k,
-    .chosen(d) teaching => do {
-      let events = .item(.translated d) events
-      let (learned) sage = teaching.case {
-        .nothing sage => (.none!) sage,
+    .left k => k,
+    .chosen(_) teaching => do {
+      let sage = teaching.case {
+        .nothing sage => sage,
         .offer skills => learn.case {
-          .none! => (.none!) Player.Leave(skills),
+          .none! => Player.Leave(skills),
           .some wanted => Player.Select(skills, box [s] s == wanted).case {
-            .chosen(s) sage => (.some s) sage,
-            .left sage => (.none!) sage,
+            .chosen(_) sage => sage,
+            .left sage => sage,
           },
         },
       }
-      let events = learned.case {
-        .some s => .item(.learned s) events,
-        .none! => events,
-      }
     } in rest.loop,
   },
 }
 
-dec Marlon : [State, <k> Game.Marlon<k>] (List<Event>) k
-def Marlon = [state, <k> marlon] do {
-  let events: List<Event> = .end!
-} in Nat.Repeat(8).begin.case {
-  .end! => (List.Reverse(events)) marlon.leave,
+dec Marlon : [State, <k> Game.Marlon<k>] k
+def Marlon = [state, <k> marlon] Nat.Repeat(8).begin.case {
+  .end! => marlon.leave,
   .step more => Plan.MarlonNext(state).case {
-    .leave! => (List.Reverse(events)) marlon.leave,
+    .leave! => marlon.leave,
     .dialect i => Player.Select(marlon.revealDialect, box [x] x == i).case {
-      .left marlon => (List.Reverse(events)) marlon.leave,
+      .left marlon => marlon.leave,
       .chosen(_) reveal => do {
         let (d) marlon = Roll(reveal, box [d] Plan.RerollDialect(state, d))
         let state = Plan.AfterDialect(state, i, d)
-        let events = .item(.dialect (i, d)!) events
       } in more.loop,
     },
     .ingredients i => Player.Select(marlon.revealIngredients, box [x] x == i).case {
-      .left marlon => (List.Reverse(events)) marlon.leave,
+      .left marlon => marlon.leave,
       .chosen(_) reveal => do {
         let (pair) reveal = Roll(reveal, box [p] Plan.RerollPair(state, p))
         let (first) reveal = Roll(reveal, box [n] Plan.RerollAmount(state, n))
         let (second) marlon = Roll(reveal, box [n] Plan.RerollAmount(state, n))
         let state = Plan.AfterIngredients(state, i, pair, first, second)
-        let events = .item(.ingredients (i, pair, first, second)!) events
       } in more.loop,
     },
     .give i => Player.Select(marlon.give, box [x] x == i).case {
-      .left marlon => (List.Reverse(events)) marlon.leave,
+      .left marlon => marlon.leave,
       .chosen(_) give => do {
-        let (offered) (recipe) marlon = Give(state, i, give)
+        let (offered) marlon = Give(state, i, give)
         let state = Plan.AfterGive(state, i, offered)
-        let events = .item(.gave (i, recipe)!) events
       } in more.loop,
     },
   },
 }
 
-dec Give : [State, Nat, <k> Game.Give<k>] (Inventory.PerResource) (Recipes.Recipe) k
+dec Give : [State, Nat, <k> Game.Give<k>] (Inventory.PerResource) k
 def Give = [state, index, <k> give] do {
   let offered = Inventory.NoResources
 } in give.begin.case {
-  .done(recipe) k => (offered) (recipe) k,
+  .done(_) k => (offered) k,
   .amount(r) amounts => do {
     let amount = Plan.GiveAmount(state, index, r)
     let (n) give = Player.Choose(amounts, box [x] x == amount)
@@ -243,47 +194,43 @@ def Give = [state, index, <k> give] do {
   } in give.loop,
 }
 
-dec Village : [State, <k> Game.Village<k>] (List<Event>) k
+dec Village : [State, <k> Game.Village<k>] k
 def Village = [state, <k> village] village.case {
   .revealed r => do {
-    let (page) k = Roll(r, box [p] Plan.RerollPage(state, p))
-  } in (One(.page page)) k,
-  .bought(page) next => next.case {
-    .soldOut k => (One(.bought page)) k,
+    let (_) k = Roll(r, box [p] Plan.RerollPage(state, p))
+  } in k,
+  .bought(_) next => next.case {
+    .soldOut k => k,
     .revealed r => do {
-      let (second) k = Roll(r, box [p] Plan.RerollPage(state, p))
-    } in (*(.bought page, .page second)) k,
+      let (_) k = Roll(r, box [p] Plan.RerollPage(state, p))
+    } in k,
   },
 }
 
-dec Cave : [State, Types.Pos, <k> Game.Cave<k>] (List<Event>) k
+dec Cave : [State, Types.Pos, <k> Game.Cave<k>] k
 def Cave = [state, cave, <k> c] do {
   let (first) path = Roll(c, box [b] Plan.RerollBarrel(state, b))
   let state = Rules.Gain(state, first)
   let inside = State.Fields(state).setPos(cave).state
 } in if {
   Plan.CaveTreasure(state) => path.treasure.case {
-    .empty exit => do {
-      let (rest) k = Exit(inside, exit)
-    } in (.item(.barrel first) .item(.emptyChest!) rest) k,
+    .empty exit => Exit(inside, exit),
     .found r => do {
-      let (artifact) exit = Roll(r, box [a] Plan.RerollArtifact(state, a))
-      let (rest) k = Exit(inside, exit)
-    } in (.item(.barrel first) .item(.artifact artifact) rest) k,
+      let (_) exit = Roll(r, box [a] Plan.RerollArtifact(state, a))
+    } in Exit(inside, exit),
   },
   else => do {
     let (second) exit = Roll(path.barrel, box [b] Plan.RerollBarrel(state, b))
-    let (rest) k = Exit(Rules.Gain(inside, second), exit)
-  } in (.item(.barrel first) .item(.barrel second) rest) k,
+  } in Exit(Rules.Gain(inside, second), exit),
 }
 
 // Where to come out of a cave or portal.
-dec Exit : [State, <k> Game.Pick<Types.Pos, k>] (List<Event>) k
+dec Exit : [State, <k> Game.Pick<Types.Pos, k>] k
 def Exit = [state, <k> pick] do {
   let (exits) walk = pick
   let wanted = Plan.ChooseExit(state, exits)
-  let (exit) k = Player.Take(exits, walk, box [p] p == wanted)
-} in (One(.exit exit)) k
+  let (_) k = Player.Take(exits, walk, box [p] p == wanted)
+} in k
 
 def Play = [budget, game] Nat.Repeat(budget).begin.case {
   .end! => do {
@@ -304,7 +251,7 @@ def Play = [budget, game] Nat.Repeat(budget).begin.case {
       else => do {
         let state = Plan.Known(view)
         let (action, _, _)! = Plan.Decide(state, view.actions)
-        let (_) game = Act(state, action, t.act)
+        let game = Act(state, action, t.act)
       } in more.loop,
     },
   },

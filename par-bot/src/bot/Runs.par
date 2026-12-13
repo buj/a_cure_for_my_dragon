@@ -116,7 +116,7 @@ def Traced = [budget, game, log] Nat.Repeat(budget).begin.case {
       else => do {
         let state = Plan.Known(view)
         let (action, target, reason)! = Plan.Decide(state, view.actions)
-        let (events) game = Bot.Act(state, action, t.act)
+        let game = Bot.Act(state, action, t.act)
         // When it finds nothing worth a trip: each goal still wanted, and the turns to it.
         let ! = if {
           log and reason == .wander! => Debug.Log(String.Concat(*("  goals: ", Data.ToString(
@@ -126,7 +126,7 @@ def Traced = [budget, game, log] Nat.Repeat(budget).begin.case {
         let ! = if {
           log => Debug.Log(String.Concat(*(
             Data.ToString(turn), " ", Data.ToString(Character.InventoryOf(view.character)), " ",
-            Data.ToString(action), " -> ", Data.ToString(target), " ", Data.ToString(reason), " ", Data.ToString(events),
+            Data.ToString(action), " -> ", Data.ToString(target), " ", Data.ToString(reason),
           ))),
           else => !,
         }
