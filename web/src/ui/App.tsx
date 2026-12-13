@@ -4,6 +4,7 @@ import { loadProgram, type ParProgram } from "../engine/par";
 // copy of an older compiled game (whose protocol the new code doesn't match).
 import pvmUrl from "../engine/dragon.pvm?url";
 import Board from "./Board";
+import Tooltips from "./Tooltips";
 import PromptPanel from "./PromptPanel";
 import { readSave, useGame, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
@@ -11,6 +12,8 @@ import type { Action } from "../engine/data";
 
 // Every action is on (or with) a hex.
 const actionPos = (a: Action) => a.pos;
+
+const TOOLTIPS_KEY = "dragon.tooltips";
 
 export default function App() {
   const [program, setProgram] = React.useState<ParProgram | null>(null);
@@ -43,6 +46,8 @@ export default function App() {
     setMenuOpen(false);
     setStart((s) => ({ kind, seed, n: (s?.n ?? 0) + 1 }));
   };
+  // Whether the rules tooltips show (a setting in the menu, kept between visits).
+  const [tooltips, setTooltips] = React.useState(() => localStorage.getItem(TOOLTIPS_KEY) !== "off");
   const autoCollect = React.useRef(true);
   const game = useGame(program, start, autoCollect);
   const { view } = game;
@@ -59,7 +64,7 @@ export default function App() {
   }, [game]);
 
   return (
-    <div className="app" style={{ display: "flex", flexDirection: "column" }}>
+    <div className={tooltips ? "app" : "app noTooltips"} style={{ display: "flex", flexDirection: "column" }}>
       <div className="controlPanel">
         <div style={{ position: "relative" }}>
           <button onClick={() => setMenuOpen((open) => !open)} aria-expanded={menuOpen}>
@@ -106,6 +111,18 @@ export default function App() {
                 onChange={(e) => game.setAutoCollect(e.target.checked)}
               />
               <label htmlFor="autocollectGoods">autocollect goods</label>
+            </div>
+            <div>
+              <input
+                id="showTooltips"
+                type="checkbox"
+                checked={tooltips}
+                onChange={(e) => {
+                  setTooltips(e.target.checked);
+                  localStorage.setItem(TOOLTIPS_KEY, e.target.checked ? "on" : "off");
+                }}
+              />
+              <label htmlFor="showTooltips">show tooltips</label>
             </div>
           </div>
         </div>
@@ -156,6 +173,7 @@ export default function App() {
           </div>
         </div>
       </div>
+      <Tooltips enabled={tooltips} />
     </div>
   );
 }

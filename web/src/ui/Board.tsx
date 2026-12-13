@@ -2,9 +2,10 @@
 // now answering the game's current prompt.
 import React from "react";
 import type { Action } from "../engine/data";
-import { Artifact, Position, WorldObjectType, type World } from "../engine/model";
+import { Artifact, Position, WorldObjectType, WorldTerrainType, type Cell, type World } from "../engine/model";
 import type { Ask } from "./prompts";
 import { alchemyStr, dialectStr } from "./text";
+import { mapRules, sageMapRule } from "./rules";
 
 class Vector2d {
   public constructor(public x: number, public y: number) {}
@@ -43,9 +44,10 @@ function svgCoords(svg: SVGSVGElement, event: React.PointerEvent): Vector2d {
   return new Vector2d(t.x, t.y);
 }
 
-function Mark(props: { at: Vector2d; size?: number; opacity?: number; children: React.ReactNode }) {
+function Mark(props: { at: Vector2d; size?: number; opacity?: number; tip?: string; children: React.ReactNode }) {
   return (
     <text
+      data-tip={props.tip}
       x={props.at.x}
       y={props.at.y}
       opacity={props.opacity}
@@ -56,6 +58,55 @@ function Mark(props: { at: Vector2d; size?: number; opacity?: number; children: 
       {props.children}
     </text>
   );
+}
+
+// What hovering a hex says (short, as the map is what's being looked at), if there's anything to say.
+function hexTip(cell: Cell): string | undefined {
+  const o = cell.object;
+  if (o !== undefined) {
+    switch (o.type) {
+      case WorldObjectType.Sage:
+        return sageMapRule(o.data.id);
+      case WorldObjectType.Village:
+        return mapRules.village;
+      case WorldObjectType.Market:
+        return mapRules.market;
+      case WorldObjectType.Merchant:
+        return mapRules.merchant;
+      case WorldObjectType.Portal:
+        return mapRules.portal;
+      case WorldObjectType.Cave:
+        return mapRules.cave;
+      case WorldObjectType.Marlon:
+        return mapRules.marlon;
+      case WorldObjectType.ProductionBuilding:
+        return mapRules.production;
+      case WorldObjectType.PreviouslyVisited:
+        return mapRules.visited(o.data.turnNumber);
+    }
+  }
+  if (cell.isStartingPosition) return mapRules.start;
+  switch (cell.terrain) {
+    case WorldTerrainType.Forest:
+      return mapRules.forest;
+    case WorldTerrainType.Mountain:
+      return mapRules.mountain;
+    case WorldTerrainType.Lake:
+      return mapRules.lake;
+    default:
+      return undefined;
+  }
+}
+
+// Invisible shapes over the hexes that have something to say: the board is one picture, so the tooltips
+// hang on these. They sit under the marks and don't change how presses are read (that goes by position).
+function hexTips(world: World) {
+  return world.listHexes().flatMap(({ pos, value: cell }) => {
+    const tip = hexTip(cell);
+    if (tip === undefined) return [];
+    const c = centerOf(pos);
+    return [<circle key={`tip${pos.x},${pos.y}`} cx={c.x} cy={c.y} r={hexRadius * 0.9} fill="transparent" data-tip={tip} />];
+  });
 }
 
 function worldElements(world: World, turn: number, wizard: Position | null) {
@@ -87,6 +138,7 @@ function worldElements(world: World, turn: number, wizard: Position | null) {
           return (
             <text
               key={`${key}/${i}`}
+              data-tip={mapRules.villagePage}
               x={x}
               y={c.y - hexRadius / 3}
               fontSize={hexRadius * 0.55}
@@ -178,11 +230,12 @@ export default function Board(props: {
       onPointerLeave={() => setHover(null)}
     >
       <image href="board.svg" width="100%" height="100%" />
+      {world && hexTips(world)}
       {world && worldElements(world, turn, pos)}
-      {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9}>🧙</Mark>}
+      {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9} tip={mapRules.wizard}>🧙</Mark>}
       {lastVisitedCave && <Mark at={centerOf(lastVisitedCave)}>❌</Mark>}
       {artifacts.map((a) => (
-        <Mark key={a} at={artifactsPx[a]}>
+        <Mark key={a} at={artifactsPx[a]} tip={mapRules.artifact[a]}>
           ☑
         </Mark>
       ))}
