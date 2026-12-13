@@ -5,6 +5,7 @@ import { loadProgram, type ParProgram } from "../engine/par";
 import pvmUrl from "../engine/dragon.pvm?url";
 import Board from "./Board";
 import Tooltips from "./Tooltips";
+import { buildExport, downloadExport } from "./exportGame";
 import PromptPanel from "./PromptPanel";
 import { readSave, useGame, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
@@ -123,6 +124,15 @@ export default function App() {
                 }}
               />
               <label htmlFor="showTooltips">show tooltips</label>
+            </div>
+            <div>
+              <button
+                disabled={view === null}
+                title="Downloads the game so far (its whole history, and how it ended) as a JSON file."
+                onClick={() => downloadExport(buildExport({ log: game.log, view, ended: game.ended, seed: gameSeed }))}
+              >
+                💾 Export this game
+              </button>
             </div>
           </div>
         </div>

@@ -75,7 +75,7 @@ await page.locator(".inventory").getByText("🌺: ☐☐").waitFor();
 await press(-3, 0);
 await expectText("Turn 2");
 await press(-2, 0, 400);
-await expectText("The village has a page for sale");
+await expectText("has the page");
 
 const villageHas = () => page.evaluate(() => document.querySelectorAll(".villagePage").length);
 if ((await villageHas()) !== 1) throw new Error("the village should show its page");

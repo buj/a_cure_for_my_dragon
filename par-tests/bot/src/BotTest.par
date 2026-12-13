@@ -129,9 +129,8 @@ def TestHintsAndPlaysInTheBrowserGame: [Test] ! = [test] do {
         .won _ => { test.check("a turn", .false!) }
         .deadEnd _ => { test.check("a turn", .false!) }
         .turn turn => {
-          let (events) game = turn.bot
-          test.check("the bot moved", if { events is .item(e) _ => e is .moved _, else => .false! })
-          let (view) rest = game
+          let (view) rest = turn.bot
+          test.check("the bot moved (the history says so)", List.Any(view.history, box [(_, event)!] event is .moved _))
           test.check("a turn later", view.turn == 1)
           rest.case {
             .won _ => { test.check("a turn", .false!) }

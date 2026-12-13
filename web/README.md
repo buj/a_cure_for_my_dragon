@@ -18,7 +18,13 @@ A Vite + React app that runs the Par game (`../par-app`: the game in `../par` an
   - on a turn, click a hex to move there, or long-press a hex next to you to interact with it;
   - undo (button or ctrl + z) and automatic collecting come from the Par game's transformers;
   - after every action the game is saved in localStorage (the state the game hands over, and the
-    log), and a reload carries on from there;
+    log's own lines), and a reload carries on from there;
+  - the game keeps its own history in its state (`../par-rules` `History`: every move, trade, draw of
+    the dice and so on, with the turn), so undo and saves carry it along, and the view shows it. The
+    log panel is written from it (`src/ui/logText.ts`), with the UI's own lines (the questions and
+    answers, hints, undo) put among it, each by how much history there was when it was said. The
+    game menu's "💾 Export this game" downloads the history as JSON, with the log, the outcome and
+    the saved state (`src/ui/exportGame.ts`), for keeping and analysing games;
   - the bot (from `../par-bot`, also in Par): 💡 Hint shows what it would do (on the board and in the
     log), 🤖 plays one action for you, "let the bot play" lets it play on its own, and "Let the bot
     set up a game" starts a game it sets up. What it plays can be undone like anything else.

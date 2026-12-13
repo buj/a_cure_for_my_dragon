@@ -1,5 +1,5 @@
 // Short text and emoji for game values, as in the old UI.
-import type { Action, Advice, BotEvent, Trade } from "../engine/data";
+import type { Action, Advice, Trade } from "../engine/data";
 import {
   AlchemicalResource,
   Artifact,
@@ -98,46 +98,6 @@ export function actionStr(a: Action): string {
       return `visit Marlon at ${posStr(a.pos)}`;
     default:
       return `visit the ${a.kind} at ${posStr(a.pos)}`;
-  }
-}
-
-// What the bot did (one line per event), as the log shows it.
-export function botEventStr(e: BotEvent): string {
-  switch (e.kind) {
-    case "moved":
-      return `moved to ${posStr(e.pos)}`;
-    case "exit":
-      return `came out at ${posStr(e.pos)}`;
-    case "collected":
-      return `collected ${alchemyStr(e.resource)}`;
-    case "built":
-      return `built a ${alchemyStr(e.resource)} building`;
-    case "traded":
-      return `traded ${tradeStr(e.trade)}`;
-    case "swapped":
-      return `swapped: ${swapStr([e.give, e.get])}`;
-    case "translated":
-      return `had a ${dialectStr(e.dialect)} page translated`;
-    case "learned":
-      return `learned ${skillStr(e.skill)}`;
-    case "dialect":
-      return `recipe ${e.recipe} is written in ${dialectStr(e.dialect)}`;
-    case "ingredients":
-      return `recipe ${e.recipe} needs ${unaryStr(e.amounts[0], alchemyStr(e.pair[0]))} and ${unaryStr(e.amounts[1], alchemyStr(e.pair[1]))}`;
-    case "gave":
-      return "finished" in e.now
-        ? `gave Marlon the last ingredients: recipe ${e.recipe} is made!`
-        : `gave Marlon ingredients for recipe ${e.recipe}`;
-    case "page":
-      return `a village has the page ${lostPageStr(e.page)} for sale`;
-    case "bought":
-      return `bought the page ${lostPageStr(e.page)}`;
-    case "barrel":
-      return `a barrel held ${inventoryOptStr(e.found)}`;
-    case "artifact":
-      return `found the ${artifactStr(e.artifact)}`;
-    case "emptyChest":
-      return "the chest was empty";
   }
 }
 

@@ -127,11 +127,46 @@ def TestGoldenDieReroll: [Test] ! = [test] do {
               test.check("the Golden Die offers a reroll", .false!)
               let ! = Player.Quit(game)
             }
-            .offer(_) die => {
+            .offer(first) die => {
               let (page) game = die.reroll
               let (view) game = game
               let shown = World.Get(view.world, (-2, 0)!)
               test.check("the rerolled page is on sale", shown == .some (.plains!, .some .village *((page, 1, .false!)!), .no!)!)
+              // The history has the decision (the first result, and that the player rolled again), then the page.
+              test.check("the page that counts", List.First(view.history) == .some (0, .page((-2, 0)!, page)!)!)
+              test.check("the decision to roll again, with the first result",
+                List.First(List.Drop(view.history, 1)) == .some (0, .goldenDie(.page first, .true!)!)!)
+              let ! = Player.Quit((view) game)
+            }
+          }
+        }
+        else => {
+          test.check("a page revealed", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestGoldenDieKeep: [Test] ! = [test] do {
+  let game = Game.Resume(Standing((-3, 0)!, box [c] Character.WithArtifact(c, .goldenDie!)))
+  Act(game, box [a] a == .village (-2, 0)!).case {
+    .over(_) _ => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .village village and village is .revealed roll => {
+          roll.case {
+            .shown(_) game => {
+              test.check("the Golden Die offers a reroll", .false!)
+              let ! = Player.Quit(game)
+            }
+            .offer(first) die => {
+              let (view) game = die.keep
+              test.check("the first result is the one on sale",
+                World.Get(view.world, (-2, 0)!) == .some (.plains!, .some .village *((first, 1, .false!)!), .no!)!)
+              test.check("the decision to keep it is recorded too",
+                List.First(List.Drop(view.history, 1)) == .some (0, .goldenDie(.page first, .false!)!)!)
               let ! = Player.Quit((view) game)
             }
           }

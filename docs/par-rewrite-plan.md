@@ -411,7 +411,7 @@ stays hidden.
   the board as it will be after it). Skills: Hefty Pockets, Spelunking, Woodland Explorer (three
   villages stand in forest), Negotiation, Swift Boots.
 - **In the browser:** `Assist` is a session transformer over the undoable game that adds `.bot`
-  (play one action, and report what happened) and `.hint` (the action and where it's heading).
+  (play one action; what it did is in the game's history, like anything a player does) and `.hint` (the action and where it's heading).
   `par-app/` holds `Main`, which the browser plays; the UI has Hint, play-one-action, autoplay, and
   a game set up by the bot.
 - **Headless:** `par run bot/Runs` plays seeds and reports how each ended, how far the recipes got,

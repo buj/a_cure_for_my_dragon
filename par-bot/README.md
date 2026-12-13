@@ -9,8 +9,8 @@ the game offers, and, like the game, it is total (every loop in it is bounded).
   generator, so it can't learn upcoming rolls by trying things out. The comment at the top of the
   file says how it plays.
 - `src/bot/Bot.par` plays the protocol with that strategy: one action at a time (`Bot.Act`), a
-  setup (`Bot.SetUp`), or a whole game (`Bot.Play`, `Bot.PlayNew`), and tells what happened
-  (`Bot.Event`).
+  setup (`Bot.SetUp`), or a whole game (`Bot.Play`, `Bot.PlayNew`). What it does is in the game's
+  history, like anything a player does.
 - `src/bot/Assist.par` is a session transformer for the browser: it adds `.bot` (the bot plays one
   action) and `.hint` (what it would do, and why) to each turn of the game with undo.
 - `src/bot/Runs.par` plays whole games without a browser:

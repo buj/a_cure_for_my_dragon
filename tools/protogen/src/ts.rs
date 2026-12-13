@@ -31,12 +31,12 @@ const REGISTRY: &[(&str, &str, &str, Option<&str>)] = &[
     ("Rules.Trade", "D.Trade", "D.trade", None),
     ("Inventory", "InventoryOpt", "D.inventoryOpt", None),
     ("Pages.LostPage", "LostPage", "D.lostPage", None),
+    ("History.Entry", "D.HistoryEntry", "D.historyEntry", None),
     ("Pages.Wheel", "LostPagesGenerator", "D.wheel", None),
     ("Recipes.Recipe", "Recipe", "D.recipe", None),
     ("Recipes.Generator", "RecipeGenerator", "D.generator", None),
     ("World", "World", "D.world", None),
     ("Character", "D.CharacterParts", "D.characterParts", None),
-    ("Bot.Event", "D.BotEvent", "D.botEvent", None),
     ("Plan.Advice", "D.Advice", "D.advice", None),
     // A saved game: the UI stores it without looking inside.
     ("State", "D.Raw", "D.raw", Some("D.encodeRaw")),

@@ -31,7 +31,6 @@ import {
   adviceStr,
   alchemyStr,
   artifactStr,
-  botEventStr,
   dialectStr,
   inventoryOptStr,
   lostPageStr,
@@ -49,25 +48,24 @@ export async function play(program: ParProgram, seed: string, ui: Bridge): Promi
   const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).");
   const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).");
   const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).");
-  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest)."), ui, true);
+  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest)."), ui);
 }
 
 // A new game that the bot sets up.
 export async function watch(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
   ui.log(`New game, seed "${seed}", set up by the bot.`);
-  await playOn(botSetUp(program, seed), ui, true);
+  await playOn(botSetUp(program, seed), ui);
 }
 
 // Continues a saved game.
 export async function resume(program: ParProgram, state: SavedState, ui: Bridge): Promise<void> {
-  await playOn(load(program, state), ui, false);
+  await playOn(load(program, state), ui);
 }
 
-// The log records every question with its answer (as the earlier version's did), and marks each
-// new turn. A turn's marker is logged after the action that led to it, so undo takes it away too.
-// `markFirst`: whether to mark the first turn (not when carrying on with a saved game, whose log has).
-async function playOn(game: Game, ui: Bridge, markFirst: boolean): Promise<void> {
-  let lastTurn = -1;
+// The log's own lines record every question with its answer (as the earlier version's did). What
+// happened in the game is in the log from the game's history (logText.ts), turn markers included, so
+// undo takes it away with the history.
+async function playOn(game: Game, ui: Bridge): Promise<void> {
   let recipes: Recipe[] = [];
   let autoCollect = true; // Main.Load starts with automatic collecting on
   let saved = false; // whether this position is saved already
@@ -76,8 +74,6 @@ async function playOn(game: Game, ui: Bridge, markFirst: boolean): Promise<void>
     const view = await readView(s.view);
     recipes = view.recipes;
     ui.show(view);
-    if (view.turn > lastTurn && (lastTurn >= 0 || markFirst)) ui.log(`— Turn ${view.turn} —`);
-    lastTurn = view.turn;
     if (s.kind !== "turn") {
       ui.log(s.kind === "won" ? `🐉 Kaspen is cured! You won in ${view.turn} turns.` : "☠️ A dead end: there is nowhere left to go.");
       ui.over(s.kind);
@@ -128,9 +124,8 @@ async function playOn(game: Game, ui: Bridge, markFirst: boolean): Promise<void>
     }
     if (answer.kind === "bot") {
       ui.checkpoint();
-      const [events, rest] = await s.turn.bot();
-      for (const e of events) ui.log(`🤖 ${botEventStr(e)}`);
-      game = rest;
+      ui.log("🤖 The bot plays an action.");
+      game = s.turn.bot();
       continue;
     }
     ui.checkpoint();
@@ -156,17 +151,11 @@ async function buttons(ui: Bridge, text: string, options: string[]): Promise<num
 // A die roll: shown, or (with the Golden Die) kept or rerolled.
 async function roll<T, K>(ui: Bridge, reveal: Reveal<T, K>, what: string, show: (t: T) => string): Promise<K> {
   const r = await reveal.next();
-  if (r.kind === "shown") {
-    ui.log(`🎲 ${what}: ${show(r.value)}`);
-    return r.rest;
-  }
+  // What was drawn is in the game's history (so in the log); only the Golden Die's choice is here.
+  if (r.kind === "shown") return r.rest;
   const choice = await buttons(ui, `🎲 ${what}: ${show(r.value)}`, ["Keep it", "Roll again (Golden Die)"]);
-  if (choice === 0) {
-    ui.log(`🎲 ${what}: ${show(r.value)} (kept)`);
-    return r.rest.keep();
-  }
-  const [second, rest] = await r.rest.reroll();
-  ui.log(`🎲 ${what}: ${show(r.value)}, rerolled: ${show(second)}`);
+  if (choice === 0) return r.rest.keep();
+  const [, rest] = await r.rest.reroll();
   return rest;
 }
 
@@ -192,10 +181,7 @@ async function outcomeOf(ui: Bridge, outcome: Outcome<Game>, recipes: Recipe[]):
     case "moved":
       return h.rest;
     case "collected":
-      ui.log(`Collected ${alchemyStr(h.value)} (as much as fits).`);
-      return h.rest;
     case "built":
-      ui.log(`Built a ${alchemyStr(h.value)} building.`);
       return h.rest;
     case "market":
       return market(ui, h.rest);
@@ -210,7 +196,6 @@ async function outcomeOf(ui: Bridge, outcome: Outcome<Game>, recipes: Recipe[]):
     case "cave":
       return cave(ui, h.rest);
     case "portal":
-      ui.log("You step through the portal.");
       return pickPosition(ui, h.rest, "Where do you come out? (next to another portal)");
   }
 }
@@ -219,7 +204,6 @@ async function market<K>(ui: Bridge, m: Market<K>): Promise<K> {
   for (;;) {
     const r = await menu(ui, m, "The market: what do you trade?", tradeStr, "Leave the market");
     if ("left" in r) return r.left;
-    ui.log(`Traded ${tradeStr(r.chosen)}.`);
     m = r.rest;
   }
 }
@@ -228,7 +212,6 @@ async function merchant<K>(ui: Bridge, m: Merchant<K>): Promise<K> {
   for (;;) {
     const r = await menu(ui, m, "The merchant: which pages do you swap?", swapStr, "Leave the merchant");
     if ("left" in r) return r.left;
-    ui.log(`Swapped: ${swapStr(r.chosen)}.`);
     m = r.rest;
   }
 }
@@ -237,19 +220,13 @@ async function sage<K>(ui: Bridge, s: Sage<K>): Promise<K> {
   for (;;) {
     const r = await menu(ui, s, "The sage: which page do you have translated (1💎)?", (d) => `a ${dialectStr(d)} page`, "Leave the sage");
     if ("left" in r) return r.left;
-    ui.log(`Translated a ${dialectStr(r.chosen)} page.`);
     const teaching = await r.rest.next();
     if (teaching.kind === "nothing") {
       s = teaching.rest;
       continue;
     }
     const learn = await menu(ui, teaching.rest, "Learn a skill (1💎)?", skillStr, "No, thanks");
-    if ("chosen" in learn) {
-      ui.log(`Learned ${skillStr(learn.chosen)}.`);
-      s = learn.rest;
-    } else {
-      s = learn.left;
-    }
+    s = "chosen" in learn ? learn.rest : learn.left;
   }
 }
 
@@ -288,7 +265,6 @@ async function give<K>(ui: Bridge, g: Give<K>): Promise<K> {
   for (;;) {
     const s = await g.next();
     if (s.kind === "done") {
-      ui.log("finished" in s.value ? "Marlon made the potion!" : "Marlon took the ingredients.");
       return s.rest;
     }
     const open = await openPick(s.rest);
@@ -300,7 +276,6 @@ async function give<K>(ui: Bridge, g: Give<K>): Promise<K> {
 async function village<K>(ui: Bridge, v: Village<K>): Promise<K> {
   const at = await v.next();
   if (at.kind === "revealed") return roll(ui, at.rest, "The village has a page for sale", lostPageStr);
-  ui.log(`Bought the page ${lostPageStr(at.value)}.`);
   const after = await at.rest.next();
   if (after.kind === "soldOut") return after.rest;
   return roll(ui, after.rest, "The village's second page", lostPageStr);
@@ -315,7 +290,6 @@ async function cave<K>(ui: Bridge, c: Cave<K>): Promise<K> {
   } else {
     const chest = await path.treasure().next();
     if (chest.kind === "empty") {
-      ui.log("The chest is empty: you have every artifact already.");
       exit = chest.rest;
     } else {
       exit = await roll(ui, chest.rest, "The chest holds", artifactStr);

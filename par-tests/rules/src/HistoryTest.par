@@ -1,0 +1,115 @@
+module HistoryTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @rules/dragon/Character
+  @rules/dragon/History
+  @rules/dragon/Inventory
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+}
+
+// Start at (-5, 0); buildings at (0, 5) honey, (4, 8) waterlily, (-8, 3) mushroom.
+dec NewGame : State
+def NewGame = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed("test"))
+
+// The latest entry of the history.
+dec Latest : [State] Option<History.Entry>
+def Latest = [state] List.First(State.Fields(state).history)
+
+dec Length : [State] Nat
+def Length = [state] List.Length(State.Fields(state).history)
+
+def TestSetupIsRecorded: [Test] ! = [test] do {
+  let expected: List<History.Entry> = *(
+    (0, .placed(.mushroom!, (-8, 3)!)!)!,
+    (0, .placed(.waterlily!, (4, 8)!)!)!,
+    (0, .placed(.honey!, (0, 5)!)!)!,
+    (0, .start (-5, 0)!)!,
+  )
+  test.check("the start, then the three buildings (latest first)", State.Fields(NewGame).history == expected)
+} in !
+
+def TestMovesAndGoods: [Test] ! = [test] do {
+  let state = NewGame
+  if {
+    Rules.MoveTo(state, (-4, 1)!) is .some moved => {
+      test.check("the move, in the turn it began", Latest(moved) == .some (1, .moved (-4, 1)!)!)
+      test.check("one entry more", Length(moved) == Length(state) + 1)
+      test.check("a move that isn't possible is not recorded", Rules.MoveTo(moved, (-4, 1)!) == .none!)
+      let collected = Rules.Collect(moved, .honey!)
+      test.check("collecting", Latest(collected) == .some (1, .collected .honey!)!)
+    }
+    else => { test.check("move", .false!) }
+  }
+  // Two rubies at the start: a ruby for two honey needs honey, but two rubies can buy goods.
+  let trade: Rules.Trade = (Inventory.Rubies(1), Inventory.Goods(.honey!, 2))!
+  if {
+    Rules.ApplyTrade(state, trade) is .some traded => {
+      test.check("a trade: what was paid, what was got", Latest(traded) == .some (0, .traded(Inventory.Rubies(1), Inventory.Goods(.honey!, 2))!)!)
+    }
+    else => { test.check("trade", .false!) }
+  }
+  test.check("a trade that can't be made is not recorded", Rules.ApplyTrade(state, (Inventory.Goods(.honey!, 2), Inventory.Rubies(1))!) == .none!)
+} in !
+
+def TestCaveEvents: [Test] ! = [test] do {
+  let state = NewGame
+  let barrel = Rules.OpenBarrel(state, Inventory.Rubies(2))
+  test.check("a barrel", Latest(barrel) == .some (0, .barrel Inventory.Rubies(2))!)
+  test.check("its contents were gained", Inventory.RubiesOf(Character.InventoryOf(State.Fields(barrel).character)) == 2)
+  test.check("an empty chest", Latest(Rules.EmptyChest(state)) == .some (0, .emptyChest!)!)
+  test.check("an artifact", Latest(Rules.FindArtifact(state, .goldenDie!)) == .some (0, .artifact .goldenDie!)!)
+} in !
+
+def TestDrawsAreRecordedAsValues: [Test] ! = [test] do {
+  let state = NewGame
+  // The dialects left are bird, dragonfly, fish and mouse; the third (index 2) is fish.
+  if {
+    Rules.RevealDialect(state, 0, 2) is .some revealed => {
+      test.check("the dialect drawn, not its index", Latest(revealed) == .some (0, .dialect(0, .fish!)!)!)
+    }
+    else => { test.check("reveal a dialect", .false!) }
+  }
+  // Recipe 0 knows its dialect, and the player has a translated page for it.
+  let fields = State.Fields(state)
+  let ready = fields
+    .setRecipes(Util.ReplaceAt(fields.recipes, 0, .dialect(.mouse!, 1)!))
+    .setCharacter(Character.Gain(fields.character, Inventory.TranslatedPages(.mouse!, 1)))
+    .state
+  // Pairs left: (honey, waterlily), (waterlily, mushroom), (mushroom, honey); amounts 1 2 2 3 3 4.
+  // Pair 1, then the amount at index 2 (2), then, among 1 2 3 3 4, the one at index 0 (1).
+  if {
+    Rules.RevealIngredients(ready, 0, 1, 2, 0) is .some revealed => {
+      test.check("the ingredients drawn, as values", Latest(revealed) == .some (0, .ingredients(0, (.waterlily!, .mushroom!)!, 2, 1)!)!)
+    }
+    else => { test.check("reveal the ingredients", .false!) }
+  }
+} in !
+
+def TestGivingRecordsWhatWasTaken: [Test] ! = [test] do {
+  let state = NewGame
+  let fields = State.Fields(state)
+  // Recipe 0 still needs one honey; the player holds two and offers two.
+  let required = Inventory.SetResource(Inventory.NoResources, .honey!, 1)
+  let ready = fields
+    .setRecipes(Util.ReplaceAt(fields.recipes, 0, .collecting(.mouse!, 1, required, Inventory.NoResources)!))
+    .setCharacter(Character.Gain(fields.character, Inventory.Goods(.honey!, 2)))
+    .state
+  if {
+    Rules.Contribute(ready, 0, Inventory.SetResource(Inventory.NoResources, .honey!, 2)) is .some given => {
+      test.check("the potion is made", Latest(given) == .some (0, .potion 0)!)
+      test.check("before it, what was taken: the one honey needed, not the two offered",
+        List.First(List.Drop(State.Fields(given).history, 1)) == .some (0, .gave(0, required)!)!)
+    }
+    else => { test.check("give", .false!) }
+  }
+} in !
