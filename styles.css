@@ -62,4 +62,49 @@ h4, h5, h6 {
 
 body {
   overflow: hidden;
+  margin: 0;
+}
+
+/* The app fills the visible window. On phones, 100vh is the height with the browser's address bar
+   hidden, so the bottom of the page ends up under the bar; dvh follows the bar as it shows or hides. */
+.app {
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0.5em;
+}
+
+/* A tall, narrow window leaves the board too small: ask for landscape. Installed copies are locked to
+   landscape by the manifest, so this only shows in a browser tab. */
+@media (orientation: portrait) and (max-width: 900px) {
+  body::before {
+    content: "📱↻\A Please rotate your device to landscape.";
+    white-space: pre-wrap;
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: #f4ead5;
+    font-size: 1.3em;
+  }
+}
+
+[data-tip] {
+  cursor: help;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 200;
+  max-width: min(22em, 80vw);
+  padding: 0.4em 0.6em;
+  background: #2b2433;
+  color: white;
+  border-radius: 0.3em;
+  font-size: 0.9em;
+  line-height: 1.3;
+  pointer-events: none;
 }
