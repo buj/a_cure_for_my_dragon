@@ -38,6 +38,7 @@ describe("buildLog", () => {
     expect(log.slice(0, 1)).toEqual(["— Turn 0 —"]);
     expect(log.slice(1)).toEqual([
       "▶ move to (-4, 1)",
+      "Moved to (-4, 1).",
       "— Turn 1 —",
       "Collected 🌺 (as much as fits).",
       "▶ visit the village at (-2, 0)",
@@ -69,6 +70,7 @@ describe("buildLog", () => {
     expect(rows).toEqual([
       { text: "— Turn 0 —", at: 3 },
       { text: "▶ move to (-4, 1)", at: 4 },
+      { text: "Moved to (-4, 1).", at: 4 },
       { text: "— Turn 1 —", at: 4 },
       { text: "Collected 🌺 (as much as fits).", at: 5 },
     ]);

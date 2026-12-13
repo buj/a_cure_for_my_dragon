@@ -34,13 +34,14 @@ function drawnStr(d: Drawn): string {
 }
 
 // What an event says in the log (nothing for the setup, whose questions and answers are in the log
-// already, and for a plain move, which the turn's marker shows).
+// already).
 function eventLines(e: HistoryEvent): string[] {
   switch (e.kind) {
     case "start":
     case "placed":
-    case "moved":
       return [];
+    case "moved":
+      return [`Moved to ${posStr(e.pos)}.`];
     case "collected":
       return [`Collected ${alchemyStr(e.resource)} (as much as fits).`];
     case "built":
@@ -92,7 +93,6 @@ function entryLines(entry: HistoryEntry): string[] {
       // The mushroom farm is the last of the setup.
       return event.resource === AlchemicalResource.Mushroom ? [marker] : [];
     case "moved":
-      return [marker];
     case "leftCave":
     case "portal":
       return [...eventLines(event), marker];

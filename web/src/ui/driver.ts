@@ -161,7 +161,8 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
       continue;
     }
     ui.checkpoint();
-    ui.log(`▶ ${actionStr(answer.action)}`);
+    // (A move says where it went in the history, so it needs no line of its own.)
+    if (answer.action.kind !== "move") ui.log(`▶ ${actionStr(answer.action)}`);
     const [, outcome] = await (await openPick(s.turn.act())).take(answer.action);
     game = await outcomeOf(ui, outcome, recipes);
   }

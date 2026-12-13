@@ -82,7 +82,7 @@ if ((await villageHas()) !== 1) throw new Error("the village should show its pag
 
 // The log records each question with its answer, each action, and each new turn.
 const logText = () => page.getByTestId("prompt-panel").innerText();
-for (const line of ["❓ Choose your starting point (one of the banners). ➜ (-5, 0)", "— Turn 1 —", "▶ move to (-4, 1)", "— Turn 2 —", "▶ visit the village at (-2, 0)"]) {
+for (const line of ["❓ Choose your starting point (one of the banners). ➜ (-5, 0)", "— Turn 1 —", "Moved to (-4, 1).", "— Turn 2 —", "▶ visit the village at (-2, 0)"]) {
   if (!(await logText()).includes(line)) throw new Error(`the log should have: ${line}`);
 }
 console.log("questions, answers and turns in the log: ok");

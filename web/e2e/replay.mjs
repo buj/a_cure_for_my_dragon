@@ -71,7 +71,7 @@ check(before.includes("turn 2"), "played to turn 2 with a page revealed");
 const village = await page.evaluate(() => document.querySelectorAll(".villagePage").length);
 
 // Replay from the first move, by the button on its log row.
-const row = page.locator(".logRow", { hasText: "▶ move to (-4, 1)" });
+const row = page.locator(".logRow", { hasText: "Moved to (-4, 1)." });
 await row.hover();
 await row.locator(".replayFrom").click();
 await page.getByText("⏭ Skip to the last move").waitFor({ timeout: 20000 });
@@ -83,7 +83,7 @@ await expectText(page, "Turn 2: click a hex");
 check((await status(page)) === before, "the replay ends where the game was");
 check((await page.evaluate(() => document.querySelectorAll(".villagePage").length)) === village, "with the page the village had");
 const log = await page.getByTestId("prompt-panel").innerText();
-check(log.includes("▶ move to (-4, 1)") && log.includes("▶ visit the village at (-2, 0)"), "and its log");
+check(log.includes("Moved to (-4, 1).") && log.includes("▶ visit the village at (-2, 0)"), "and its log");
 
 // Playing goes on.
 // (A move to the first hex the board offers.)
@@ -117,7 +117,7 @@ await other.getByTestId("status").getByText(/turn \d+ · seed "replay e2e"/).wai
 const loaded = await status(other);
 check(loaded.startsWith("turn "), `the file loads (${loaded})`);
 // And it can be replayed from its log.
-const loadedRow = other.locator(".logRow", { hasText: "▶ move to (-4, 1)" });
+const loadedRow = other.locator(".logRow", { hasText: "Moved to (-4, 1)." });
 await loadedRow.hover();
 await loadedRow.locator(".replayFrom").click();
 await other.getByText("⏭ Skip to the last move").waitFor({ timeout: 20000 });
