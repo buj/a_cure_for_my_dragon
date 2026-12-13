@@ -94,3 +94,22 @@ def TestDrawsAreRecordedAsValues: [Test] ! = [test] do {
     else => { test.check("reveal the ingredients", .false!) }
   }
 } in !
+
+def TestGivingRecordsWhatWasTaken: [Test] ! = [test] do {
+  let state = NewGame
+  let fields = State.Fields(state)
+  // Recipe 0 still needs one honey; the player holds two and offers two.
+  let required = Inventory.SetResource(Inventory.NoResources, .honey!, 1)
+  let ready = fields
+    .setRecipes(Util.ReplaceAt(fields.recipes, 0, .collecting(.mouse!, 1, required, Inventory.NoResources)!))
+    .setCharacter(Character.Gain(fields.character, Inventory.Goods(.honey!, 2)))
+    .state
+  if {
+    Rules.Contribute(ready, 0, Inventory.SetResource(Inventory.NoResources, .honey!, 2)) is .some given => {
+      test.check("the potion is made", Latest(given) == .some (0, .potion 0)!)
+      test.check("before it, what was taken: the one honey needed, not the two offered",
+        List.First(List.Drop(State.Fields(given).history, 1)) == .some (0, .gave(0, required)!)!)
+    }
+    else => { test.check("give", .false!) }
+  }
+} in !

@@ -1,17 +1,19 @@
 // Runs the driver for one game and turns its requests into React state. Also keeps the game saved
-// in localStorage (the state the game hands over, and the log), and cuts the log back on undo.
+// in localStorage (the state the game hands over, and the log's own lines), and cuts those back on undo.
+// What happened in the game is in the log as the game's history says (see logText.ts).
 import React from "react";
 import type { Advice } from "../engine/data";
 import type { GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
 import type { SavedState } from "../engine/protocol";
 import { play, resume, watch } from "./driver";
+import { buildLog, type UiLine } from "./logText";
 import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
 
-// `seed`: the game's seed, shown again in the seed box when the game is carried on (absent in saves
-// from before it was kept).
-// `version`: 2 since the game keeps its history in the state; a version 1 save can't be read by it.
-export type Save = { version: 2; state: SavedState; log: string[]; seed?: string };
+// `seed`: the game's seed, shown again in the seed box when the game is carried on. `uiLog`: the log's
+// own lines (what happened in the game is in the state's history). `version`: 2 since the game keeps
+// its history in the state; a version 1 save can't be read by it.
+export type Save = { version: 2; state: SavedState; uiLog: UiLine[]; seed?: string };
 
 const SAVE_KEY = "a-cure-for-my-dragon/save";
 
@@ -37,14 +39,15 @@ export type GameUi = {
   world: World | null;
   view: GameView | null;
   ask: Ask | null;
-  log: string[];
+  // The log's own lines (the game's history comes with the view).
+  lines: UiLine[];
   ended: "won" | "deadEnd" | null;
   error: string | null;
   // The bot's advice for this turn, once asked for.
   hint: Advice | null;
 };
 
-const empty: GameUi = { world: null, view: null, ask: null, log: [], ended: null, error: null, hint: null };
+const empty: GameUi = { world: null, view: null, ask: null, lines: [], ended: null, error: null, hint: null };
 
 // How long the bot waits between actions when it plays on its own, so that each can be followed.
 const AUTOPLAY_DELAY_MS = 350;
@@ -59,27 +62,32 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     const update = (f: (u: GameUi) => GameUi) => {
       if (live) setUi(f);
     };
-    // The log, kept here too so that saves and undo can use it at once.
-    let log: string[] = start.kind === "load" ? start.save.log : [];
+    // The log's own lines, kept here too so that saves and undo can use them at once; and how long the
+    // game's history was when the last view came, for the lines said since.
+    let lines: UiLine[] = start.kind === "load" ? start.save.uiLog : [];
+    let historyLength = 0;
     const seed = start.kind === "load" ? start.save.seed : start.seed;
     const marks: number[] = [];
-    setUi({ ...empty, log });
+    setUi({ ...empty, lines });
     const bridge: Bridge = {
       board: (world) => update((u) => ({ ...u, world })),
-      show: (view) => update((u) => ({ ...u, view, world: view.world })),
-      log: (line) => {
-        log = [...log, line];
-        update((u) => ({ ...u, log }));
+      show: (view) => {
+        historyLength = view.history.length;
+        update((u) => ({ ...u, view, world: view.world }));
+      },
+      log: (text) => {
+        lines = [...lines, { at: historyLength, text }];
+        update((u) => ({ ...u, lines }));
       },
       over: (ended) => update((u) => ({ ...u, ended })),
-      checkpoint: () => marks.push(log.length),
+      checkpoint: () => marks.push(lines.length),
       rewind: () => {
         const mark = marks.pop();
-        if (mark !== undefined) log = log.slice(0, mark);
-        update((u) => ({ ...u, log }));
+        if (mark !== undefined) lines = lines.slice(0, mark);
+        update((u) => ({ ...u, lines }));
       },
       saved: (state) => {
-        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 2, state, log, seed } satisfies Save));
+        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 2, state, uiLog: lines, seed } satisfies Save));
       },
       autoCollect: () => autoCollect.current ?? true,
       hint: (hint) => update((u) => ({ ...u, hint })),
@@ -139,5 +147,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     const timer = setTimeout(() => ask.answer({ kind: "bot" }), AUTOPLAY_DELAY_MS);
     return () => clearTimeout(timer);
   }, [autoplay, ask, ui.ended, ui.error]);
-  return { ...ui, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
+  // The log as shown: the game's history, with the log's own lines among it.
+  const log = React.useMemo(() => buildLog(ui.lines, ui.view?.history ?? []), [ui.lines, ui.view]);
+  return { ...ui, log, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
 }

@@ -1,7 +1,7 @@
 // Exports the game being played as a JSON file, so that finished (or unfinished) games can be kept and
 // analysed. `history` is the game's own record of what happened (kept by the Par game in its state:
 // every move, trade, draw of the dice and so on, with the turn; undone moves are not in it). `log` is
-// the text the log panel shows. The stored save (the game's state, as of the start of the last turn) is
+// the text the log panel shows: that history in words, with the questions asked and the answers. The stored save (the game's state, as of the start of the last turn) is
 // included so that a game can be carried on from it.
 import type { HistoryEntry } from "../engine/data";
 import type { GameView } from "../engine/model";

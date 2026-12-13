@@ -29,8 +29,11 @@ export {
     .dialect(Nat, Types.Dialect)!,
     // A recipe's ingredients were revealed: (the recipe's index, the pair, the first and the second amount).
     .ingredients(Nat, (Types.Resource, Types.Resource)!, Nat, Nat)!,
-    // Ingredients were given to Marlon: (the recipe's index, how many of each good).
+    // Ingredients were given to Marlon: (the recipe's index, how many of each good were taken: what the
+    // recipe still needed, up to what was offered and held).
     .gave(Nat, Inventory.PerResource)!,
+    // The last ingredients were given: Marlon made the potion for the recipe at this index.
+    .potion Nat,
     // The village at the position revealed this page for sale.
     .page(Types.Pos, Pages.LostPage)!,
     .bought(Types.Pos, Pages.LostPage)!,

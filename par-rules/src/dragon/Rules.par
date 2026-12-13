@@ -482,16 +482,34 @@ def RevealIngredients = [state, index, pair, first, second] if {
   else => .none!,
 }
 
+// The goods a recipe has had given so far.
+dec GivenSoFar : [Recipes.Recipe] Inventory.PerResource
+def GivenSoFar = [recipe] recipe.case {
+  .collecting(_, _, _, collected)! => collected,
+  .finished(_, _, required)! => required,
+  .unknown _ => Inventory.NoResources,
+  .dialect _ => Inventory.NoResources,
+}
+
+// What `after` has had given more than `before`, for each good.
+dec GivenSince : [Recipes.Recipe, Recipes.Recipe] Inventory.PerResource
+def GivenSince = [before, after] List.ForEach(Inventory.NoResources, Types.Resources, box [acc, r]
+  Inventory.SetResource(acc, r, Nat.Max(0, Inventory.GetResource(GivenSoFar(after), r) - Inventory.GetResource(GivenSoFar(before), r))))
+
 def Contribute = [state, index, offered] if {
-  RecipeAt(state, index) is .some recipe
-    and Recipes.Contribute(recipe, Character.InventoryOf(State.Fields(state).character), offered) is .some(recipe, inventory)! =>
+  RecipeAt(state, index) is .some before
+    and Recipes.Contribute(before, Character.InventoryOf(State.Fields(state).character), offered) is .some(recipe, inventory)! =>
     let fields = State.Fields(state) in
-    .some State.Record(
+    let given = State.Record(
       fields
         .setCharacter(Character.WithInventory(fields.character, inventory))
         .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
         .state,
-      .gave(index, offered)!,
-    ),
+      .gave(index, GivenSince(before, recipe))!,
+    ) in
+    .some if {
+      Recipes.IsFinished(recipe) => State.Record(given, .potion index),
+      else => given,
+    },
   else => .none!,
 }

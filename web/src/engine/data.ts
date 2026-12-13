@@ -426,6 +426,7 @@ export type HistoryEvent =
   | { kind: "dialect"; recipe: number; dialect: Dialect }
   | { kind: "ingredients"; recipe: number; pair: [AlchemicalResource, AlchemicalResource]; amounts: [number, number] }
   | { kind: "gave"; recipe: number; goods: PerResource }
+  | { kind: "potion"; recipe: number }
   | { kind: "page" | "bought"; pos: Position; page: LostPage }
   | { kind: "barrel"; found: InventoryOpt }
   | { kind: "artifact"; artifact: Artifact }
@@ -487,6 +488,9 @@ export function historyEntry(raw: Raw): HistoryEntry {
       event = { kind: "gave", recipe: nat(i), goods: perResource(goods) };
       break;
     }
+    case "potion":
+      event = { kind: "potion", recipe: nat(value) };
+      break;
     case "page":
     case "bought": {
       const [p, page] = parts(value, 2);
