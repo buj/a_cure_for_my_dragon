@@ -1,0 +1,49 @@
+// What happened in a game, as data: the game's own record of it, kept in the state (so undo, saving
+// and resuming carry it along) and shown in the view. The rules write each event as they apply a
+// choice, so it says what actually happened, including what was drawn by the dice.
+export module History
+
+import {
+  @core/Nat
+  dragon/Inventory
+  dragon/Pages
+  dragon/Types
+}
+
+export {
+  type Event = either {
+    // Setting up: the starting hex, then where the beehive, the lily pond and the mushroom farm stand.
+    .start Types.Pos,
+    .placed(Types.Resource, Types.Pos)!,
+    // Stepped onto a hex, which began the turn.
+    .moved Types.Pos,
+    .collected Types.Resource,
+    .built(Types.Pos, Types.Resource)!,
+    // A market trade: (what was paid, what was got).
+    .traded(Inventory.Inventory, Inventory.Inventory)!,
+    // The merchant: (the dialect given, the dialect got).
+    .swapped(Types.Dialect, Types.Dialect)!,
+    .translated Types.Dialect,
+    .learned Types.Skill,
+    // A recipe's dialect was revealed: (the recipe's index, the dialect).
+    .dialect(Nat, Types.Dialect)!,
+    // A recipe's ingredients were revealed: (the recipe's index, the pair, the first and the second amount).
+    .ingredients(Nat, (Types.Resource, Types.Resource)!, Nat, Nat)!,
+    // Ingredients were given to Marlon: (the recipe's index, how many of each good).
+    .gave(Nat, Inventory.PerResource)!,
+    // The village at the position revealed this page for sale.
+    .page(Types.Pos, Pages.LostPage)!,
+    .bought(Types.Pos, Pages.LostPage)!,
+    // What a barrel in a cave held.
+    .barrel Inventory.Inventory,
+    .artifact Types.Artifact,
+    .emptyChest!,
+    // Came out of a cave: (the cave, where the player stepped out). The visit took four turns.
+    .leftCave(Types.Pos, Types.Pos)!,
+    // Used a portal: (the portal, where the player came out).
+    .portal(Types.Pos, Types.Pos)!,
+  }
+
+  // An event with the turn it happened in (a move is in the turn it begins).
+  type Entry = (Nat, Event)!
+}

@@ -31,6 +31,7 @@ const REGISTRY: &[(&str, &str, &str, Option<&str>)] = &[
     ("Rules.Trade", "D.Trade", "D.trade", None),
     ("Inventory", "InventoryOpt", "D.inventoryOpt", None),
     ("Pages.LostPage", "LostPage", "D.lostPage", None),
+    ("History.Entry", "D.HistoryEntry", "D.historyEntry", None),
     ("Pages.Wheel", "LostPagesGenerator", "D.wheel", None),
     ("Recipes.Recipe", "Recipe", "D.recipe", None),
     ("Recipes.Generator", "RecipeGenerator", "D.generator", None),

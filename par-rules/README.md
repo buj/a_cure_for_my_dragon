@@ -13,6 +13,7 @@
 | `Recipes` | The four recipe stages, the recipe generator, contributing ingredients |
 | `Rng` | A seeded 48-bit LCG; its state lives in the game state |
 | `State` | The whole game state: a plain tuple, plus `State.Fields`, a record object to read and set fields by name |
+| `History` | The events a game is made of (moved, collected, traded, a draw of the dice, …); `State` keeps them, latest first, and the rules record each as they apply a choice |
 | `Rules` | Setup, moving, victory, and every interaction: what's legal now, and applying a choice |
 
 Randomness enters `Rules` as already-drawn numbers; the game flow decides when to draw, and lets the

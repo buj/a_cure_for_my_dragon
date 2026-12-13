@@ -111,7 +111,7 @@ export {
 // ---- What the bot knows ----
 
 def Known = [view]
-  (view.character, view.world, view.pos, view.turn, view.wheel, view.lastCave, view.recipes, view.generator, 0)!
+  (view.character, view.world, view.pos, view.turn, view.wheel, view.lastCave, view.recipes, view.generator, view.history, 0)!
 
 dec Inv : [State] Inventory
 def Inv = [state] Character.InventoryOf(State.Fields(state).character)

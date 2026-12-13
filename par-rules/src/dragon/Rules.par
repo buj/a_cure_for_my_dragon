@@ -12,6 +12,7 @@ import {
   @core/Nat
   @core/Option
   dragon/Character
+  dragon/History
   dragon/Inventory
   dragon/Pages
   dragon/Recipes
@@ -38,6 +39,7 @@ export {
   // Where the player can move this turn. Home is only offered once all recipes are finished.
   dec Destinations : [State] List<Types.Pos>
   // Steps onto `target`: a new turn, and the hex is marked as visited. `.none!` if it isn't free.
+  // Recorded in the history, like everything below that changes the game (`History.Event`).
   dec MoveTo : [State, Types.Pos] Option<State>
   // All recipes finished, and the player is back home.
   dec Victory : [State] Bool
@@ -58,6 +60,10 @@ export {
   dec Collect : [State, Types.Resource] State
 
   dec Gain : [State, Inventory] State
+  // A barrel in a cave held `contents`: gains them (as far as there is room).
+  dec OpenBarrel : [State, Inventory] State
+  // The treasure chest was empty: all artifacts were found already.
+  dec EmptyChest : [State] State
 
   // Markets
   type TradeKind = either { .goodForGood!, .rubyForGoods!, .goodsForRuby! }
@@ -92,6 +98,8 @@ export {
 
   // Portals (need the Portal Stone) lead next to any other portal.
   dec PortalExits : [State, Types.Pos] List<Types.Pos>
+  // Uses the portal to come out at `exit`: a turn, like any step.
+  dec UsePortal : [State, Types.Pos, Types.Pos] Option<State>
 
   // Villages
   dec VillageAt : [State, Types.Pos] Option<Pages.Village>
@@ -124,7 +132,12 @@ def Setup = [world, start, honey, waterlily, mushroom, rng] do {
   let world = PlaceBuilding(world, honey, .honey!)
   let world = PlaceBuilding(world, waterlily, .waterlily!)
   let world = PlaceBuilding(world, mushroom, .mushroom!)
-} in State.New(world, start, rng)
+} in do {
+  let state = State.New(world, start, rng)
+  let state = State.Record(state, .start start)
+  let state = State.Record(state, .placed(.honey!, honey)!)
+  let state = State.Record(state, .placed(.waterlily!, waterlily)!)
+} in State.Record(state, .placed(.mushroom!, mushroom)!)
 
 dec MarkHome : [World, Types.Pos] World
 def MarkHome = [world, pos] World.Get(world, pos).case {
@@ -152,7 +165,9 @@ def Destinations = [state] do {
   else => .true!,
 })
 
-def MoveTo = [state, target] World.Get(State.Fields(state).world, target).case {
+// The step itself, without a record of it (the caller says what kind of step it was).
+dec Step : [State, Types.Pos] Option<State>
+def Step = [state, target] World.Get(State.Fields(state).world, target).case {
   .some(terrain, object, start)! => if {
     object == .none! =>
       let fields = State.Fields(state) in
@@ -166,6 +181,8 @@ def MoveTo = [state, target] World.Get(State.Fields(state).world, target).case {
   },
   .none! => .none!,
 }
+
+def MoveTo = [state, target] Step(state, target)->Option.Map(box [moved] State.Record(moved, .moved target))
 
 def Victory = [state] if {
   Recipes.AllFinished(State.Fields(state).recipes)
@@ -204,16 +221,23 @@ def Build = [state, pos] if {
     and ProducedOn(terrain) is .some resource
     and Character.Trade(State.Fields(state).character, Inventory.Rubies(1), Inventory.Empty) is .some character =>
     let fields = State.Fields(state) in
-    .some fields
-      .setCharacter(character)
-      .setWorld(World.Set(fields.world, pos, (terrain, .some .production resource, start)!))
-      .state,
+    .some State.Record(
+      fields
+        .setCharacter(character)
+        .setWorld(World.Set(fields.world, pos, (terrain, .some .production resource, start)!))
+        .state,
+      .built(pos, resource)!,
+    ),
   else => .none!,
 }
 
 def Gain = [state, items] let fields = State.Fields(state) in fields.setCharacter(Character.Gain(fields.character, items)).state
 
-def Collect = [state, resource] Gain(state, Inventory.Goods(resource, 10))
+def Collect = [state, resource] State.Record(Gain(state, Inventory.Goods(resource, 10)), .collected resource)
+
+def OpenBarrel = [state, contents] State.Record(Gain(state, contents), .barrel contents)
+
+def EmptyChest = [state] State.Record(state, .emptyChest!)
 
 // Markets
 
@@ -252,7 +276,7 @@ def MarketTrades = [character, kind] List.Filter(AllTrades(kind), box [(cost, ga
   Character.Trade(character, cost, gain) is .some _)
 
 def ApplyTrade = [state, (cost, gain)!] Character.Trade(State.Fields(state).character, cost, gain).case {
-  .some character => .some State.Fields(state).setCharacter(character).state,
+  .some character => .some State.Record(State.Fields(state).setCharacter(character).state, .traded(cost, gain)!),
   .none! => .none!,
 }
 
@@ -277,7 +301,7 @@ def MerchantTrade = [state, taken, given] do {
 } in if {
   CanUseMerchant(character) and List.Contains(MerchantGives(character, taken), given)
     and Character.Trade(character, cost, Inventory.RawPages(given, 1)) is .some character =>
-    .some State.Fields(state).setCharacter(character).state,
+    .some State.Record(State.Fields(state).setCharacter(character).state, .swapped(taken, given)!),
   else => .none!,
 }
 
@@ -294,7 +318,7 @@ def Translate = [state, dialect] Character.Trade(
   Inventory.Add(Inventory.Rubies(1), Inventory.RawPages(dialect, 1)),
   Inventory.TranslatedPages(dialect, 1),
 ).case {
-  .some character => .some State.Fields(state).setCharacter(character).state,
+  .some character => .some State.Record(State.Fields(state).setCharacter(character).state, .translated dialect),
   .none! => .none!,
 }
 
@@ -305,7 +329,7 @@ def Learnable = [character, sage] if {
 }
 
 def Learn = [state, skill] Character.Trade(State.Fields(state).character, Inventory.Rubies(1), Inventory.Empty).case {
-  .some character => .some State.Fields(state).setCharacter(Character.WithSkill(character, skill)).state,
+  .some character => .some State.Record(State.Fields(state).setCharacter(Character.WithSkill(character, skill)).state, .learned skill),
   .none! => .none!,
 }
 
@@ -330,11 +354,13 @@ def Barrels = *(
 def Treasures = [character] List.Filter(Types.Artifacts, box [a] not Character.HasArtifact(character, a))
 
 def FindArtifact = [state, artifact]
-  let fields = State.Fields(state) in fields.setCharacter(Character.WithArtifact(fields.character, artifact)).state
+  let fields = State.Fields(state) in
+  State.Record(fields.setCharacter(Character.WithArtifact(fields.character, artifact)).state, .artifact artifact)
 
 def LeaveCave = [state, cave, exit]
   let fields = State.Fields(state) in
-  MoveTo(fields.setTurn(fields.turn + 3).setLastCave(.some cave).state, exit)
+  Step(fields.setTurn(fields.turn + 3).setLastCave(.some cave).state, exit)
+    ->Option.Map(box [left] State.Record(left, .leftCave(cave, exit)!))
 
 // Portals
 
@@ -347,6 +373,8 @@ def PortalExits = [state, portal] if {
       ->List.Dedup,
   else => .end!,
 }
+
+def UsePortal = [state, portal, exit] Step(state, exit)->Option.Map(box [there] State.Record(there, .portal(portal, exit)!))
 
 // Villages
 
@@ -364,15 +392,22 @@ def WithVillage = [state, pos, village] World.Get(State.Fields(state).world, pos
 
 def RevealVillagePage = [state, pos, shift] if {
   VillageAt(state, pos) is .some village and Pages.Draw(State.Fields(state).wheel, shift) is .some(page) wheel =>
-    .some(page) WithVillage(State.Fields(state).setWheel(wheel).state, pos, Pages.Reveal(village, page)),
+    .some(page) State.Record(
+      WithVillage(State.Fields(state).setWheel(wheel).state, pos, Pages.Reveal(village, page)),
+      .page(pos, page)!,
+    ),
   else => .none!,
 }
 
 def BuyVillagePage = [state, pos] if {
   VillageAt(state, pos) is .some village
-    and Pages.Purchase(village, Character.InventoryOf(State.Fields(state).character)) is .some(village, inventory)! =>
+    and Pages.OnSale(village) is .some(page, _, _)!
+    and Pages.Purchase(village, Character.InventoryOf(State.Fields(state).character)) is .some(bought, inventory)! =>
     let fields = State.Fields(state) in
-    .some WithVillage(fields.setCharacter(Character.WithInventory(fields.character, inventory)).state, pos, village),
+    .some State.Record(
+      WithVillage(fields.setCharacter(Character.WithInventory(fields.character, inventory)).state, pos, bought),
+      .bought(pos, page)!,
+    ),
   else => .none!,
 }
 
@@ -407,15 +442,28 @@ def Pay = [state, cost] Character.Trade(State.Fields(state).character, cost, Inv
   .none! => .none!,
 }
 
+// What the indices drawn from a generator stand for.
+dec DrawnDialect : [Recipes.Generator, Nat] Types.Dialect
+def DrawnDialect = [(dialects, _, _)!, draw] Util.At(dialects, draw, .bird!)
+
+dec IngredientsDrawn : [Nat, Recipes.Generator, Nat, Nat, Nat] History.Event
+def IngredientsDrawn = [index, (_, pairs, amounts)!, pair, first, second] do {
+  // The second amount is drawn from the amounts left after the first.
+  let left = Util.TakeAt(amounts, first)->Option.Map(box [(_) rest] rest)->Util.OrElse(.end!)
+} in .ingredients(index, Util.At(pairs, pair, (.honey!, .waterlily!)!), Util.At(amounts, first, 1), Util.At(left, second, 1))!
+
 def RevealDialect = [state, index, draw] if {
   RecipeAt(state, index) is .some recipe and recipe is .unknown(_, price)!
     and Pay(state, Inventory.Rubies(price)) is .some state
     and Recipes.RevealDialect(recipe, State.Fields(state).generator, draw) is .some(recipe, generator)! =>
     let fields = State.Fields(state) in
-    .some fields
-      .setGenerator(generator)
-      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
-      .state,
+    .some State.Record(
+      fields
+        .setGenerator(generator)
+        .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+        .state,
+      .dialect(index, DrawnDialect(State.Fields(state).generator, draw))!,
+    ),
   else => .none!,
 }
 
@@ -424,10 +472,13 @@ def RevealIngredients = [state, index, pair, first, second] if {
     and Pay(state, Inventory.TranslatedPages(dialect, pages)) is .some state
     and Recipes.RevealIngredients(recipe, State.Fields(state).generator, pair, first, second) is .some(recipe, generator)! =>
     let fields = State.Fields(state) in
-    .some fields
-      .setGenerator(generator)
-      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
-      .state,
+    .some State.Record(
+      fields
+        .setGenerator(generator)
+        .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+        .state,
+      IngredientsDrawn(index, State.Fields(state).generator, pair, first, second),
+    ),
   else => .none!,
 }
 
@@ -435,9 +486,12 @@ def Contribute = [state, index, offered] if {
   RecipeAt(state, index) is .some recipe
     and Recipes.Contribute(recipe, Character.InventoryOf(State.Fields(state).character), offered) is .some(recipe, inventory)! =>
     let fields = State.Fields(state) in
-    .some fields
-      .setCharacter(Character.WithInventory(fields.character, inventory))
-      .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
-      .state,
+    .some State.Record(
+      fields
+        .setCharacter(Character.WithInventory(fields.character, inventory))
+        .setRecipes(Util.ReplaceAt(fields.recipes, index, recipe))
+        .state,
+      .gave(index, offered)!,
+    ),
   else => .none!,
 }

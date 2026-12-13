@@ -10,7 +10,8 @@ import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
 
 // `seed`: the game's seed, shown again in the seed box when the game is carried on (absent in saves
 // from before it was kept).
-export type Save = { version: 1; state: SavedState; log: string[]; seed?: string };
+// `version`: 2 since the game keeps its history in the state; a version 1 save can't be read by it.
+export type Save = { version: 2; state: SavedState; log: string[]; seed?: string };
 
 const SAVE_KEY = "a-cure-for-my-dragon/save";
 
@@ -19,7 +20,7 @@ export function readSave(): Save | null {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw === null) return null;
     const save = JSON.parse(raw) as Save;
-    return save.version === 1 ? save : null;
+    return save.version === 2 ? save : null;
   } catch {
     return null;
   }
@@ -78,7 +79,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         update((u) => ({ ...u, log }));
       },
       saved: (state) => {
-        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state, log, seed } satisfies Save));
+        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 2, state, log, seed } satisfies Save));
       },
       autoCollect: () => autoCollect.current ?? true,
       hint: (hint) => update((u) => ({ ...u, hint })),

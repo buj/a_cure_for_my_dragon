@@ -22,6 +22,7 @@ import {
   @core/Option
   @core/String
   @rules/dragon/Character
+  @rules/dragon/History
   @rules/dragon/Inventory
   @rules/dragon/Pages
   @rules/dragon/Recipes
@@ -83,6 +84,8 @@ export {
     .lastCave => Option<Types.Pos>,
     // What recipe details are still to be drawn. Public: the paper sheet crosses them out as used.
     .generator => Recipes.Generator,
+    // What happened so far, the latest first.
+    .history => List<History.Entry>,
     // The actions the turn offers, so a player can see them before deciding what to do (`.act`
     // offers the same ones).
     .actions => List<Action>,
@@ -312,6 +315,7 @@ def ViewOf = [state] let fields = State.Fields(state) in box case {
   .wheel => fields.wheel,
   .lastCave => fields.lastCave,
   .generator => fields.generator,
+  .history => fields.history,
   .actions => Actions(state),
 }
 
@@ -647,11 +651,11 @@ dec CaveSession : [State, Types.Pos, <k> dual Cave<k>] (State) dual k
 def CaveSession = [state, cave, <k> player] chan result {
   let barrels = Util.NonEmpty(Rules.Barrels, Inventory.Empty)
   let (found) (state) player = Roll(state, barrels, player)
-  let state = Rules.Gain(state, Util.At(Rules.Barrels, found, Inventory.Empty))
+  let state = Rules.OpenBarrel(state, Util.At(Rules.Barrels, found, Inventory.Empty))
   player.case {
     .barrel => {
       let (found) (state) player = Roll(state, barrels, player)
-      let state = Rules.Gain(state, Util.At(Rules.Barrels, found, Inventory.Empty))
+      let state = Rules.OpenBarrel(state, Util.At(Rules.Barrels, found, Inventory.Empty))
       let (state) player = LeaveCave(state, cave, player)
       result(state)
       result <> player
@@ -660,6 +664,7 @@ def CaveSession = [state, cave, <k> player] chan result {
       let treasures = Rules.Treasures(State.Fields(state).character)
       if treasures == .end! => {
         player.empty
+        let state = Rules.EmptyChest(state)
         let (state) player = LeaveCave(state, cave, player)
         result(state)
         result <> player
@@ -685,6 +690,6 @@ def LeaveCave = [state, cave, <k> player] chan result {
 dec PortalSession : [State, Types.Pos, <k> dual Pick<Types.Pos, k>] (State) dual k
 def PortalSession = [state, portal, <k> player] chan result {
   let (exit) player = PickFrom(Util.NonEmpty(Rules.PortalExits(state, portal), State.Fields(state).pos), player)
-  result(Rules.MoveTo(state, exit)->Util.OrElse(state))
+  result(Rules.UsePortal(state, portal, exit)->Util.OrElse(state))
   result <> player
 }

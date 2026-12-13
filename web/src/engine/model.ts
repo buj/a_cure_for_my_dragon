@@ -152,7 +152,7 @@ export type Character = {
   capacity: number;
 };
 
-import type { Action } from "./data";
+import type { Action, HistoryEntry } from "./data";
 
 // Everything the player sees.
 export type GameView = {
@@ -165,5 +165,7 @@ export type GameView = {
   lastVisitedCave?: Position;
   recipeGenerator: RecipeGenerator;
   // What the turn offers (as `Turn.act` will).
+  // What happened so far, in order (kept by the game, so undo takes events away too).
+  history: HistoryEntry[];
   actions: Action[];
 };

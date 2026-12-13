@@ -179,3 +179,19 @@ def TestUndoAWin: [Test] ! = [test] do {
     }
   }
 } in !
+
+def TestHistoryFollowsUndo: [Test] ! = [test] do {
+  let game = Transformers.Undoable(Base, .true!)
+  let (view) game = game
+  // The setup: the start, and the three buildings.
+  test.check("the setup is in the history", List.Length(view.history) == 4)
+  let game = Act((view) game, box [a] a == .move (-4, 1)!)
+  let (view) rest = game
+  // The move, and the water lilies collected on arrival (the latest first).
+  test.check("the move and the collect are added", List.Length(view.history) == 6)
+  test.check("the latest is the collect", List.First(view.history) == .some (1, .collected .waterlily!)!)
+  test.check("before it, the move", List.First(List.Drop(view.history, 1)) == .some (1, .moved (-4, 1)!)!)
+  let (view) game = Undo((view) rest)
+  test.check("undone: the history is as before", List.Length(view.history) == 4)
+  let ! = QuitPlay((view) game)
+} in !

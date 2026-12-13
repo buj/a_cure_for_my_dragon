@@ -129,7 +129,7 @@ export class View extends Linear {
     super(h);
   }
   // Reads every field (each from its own copy of the shared record).
-  public async read(): Promise<{ actions: D.Action[]; capacity: number; character: D.CharacterParts; generator: RecipeGenerator; lastCave: Position | undefined; pos: Position; recipes: Recipe[]; turn: number; wheel: LostPagesGenerator; world: World }> {
+  public async read(): Promise<{ actions: D.Action[]; capacity: number; character: D.CharacterParts; generator: RecipeGenerator; history: D.HistoryEntry[]; lastCave: Position | undefined; pos: Position; recipes: Recipe[]; turn: number; wheel: LostPagesGenerator; world: World }> {
     const h = this.use("View.read");
     const field = async (name: string) => {
       const copy = h.duplicate();
@@ -141,6 +141,7 @@ export class View extends Linear {
       capacity: D.nat(await field("capacity")),
       character: D.characterParts(await field("character")),
       generator: D.generator(await field("generator")),
+      history: D.list(D.historyEntry)(await field("history")),
       lastCave: D.option(D.pos)(await field("lastCave")),
       pos: D.pos(await field("pos")),
       recipes: D.list(D.recipe)(await field("recipes")),

@@ -6,6 +6,7 @@ import {
   @core/Option
   @core/List
   dragon/Character
+  dragon/History
   dragon/Pages
   dragon/Recipes
   dragon/Rng
@@ -23,10 +24,14 @@ export {
     Option<Types.Pos>,         // the cave visited last (it can't be entered twice in a row)
     List<Recipes.Recipe>,      // the three recipes
     Recipes.Generator,         // what recipe details are still to be drawn
+    List<History.Entry>,       // what happened so far, the latest first
     Rng,                       // randomness
   )!
 
   dec New : [World, Types.Pos, Rng] State
+
+  // Adds an event to the history, in the state's current turn.
+  dec Record : [State, History.Event] State
 
   // The state's fields by name: ask for a field as often as you like, or set one and get the
   // updated fields back; `.state` gives the plain data again. For example
@@ -41,6 +46,7 @@ export {
     .lastCave => Option<Types.Pos>,
     .recipes => List<Recipes.Recipe>,
     .generator => Recipes.Generator,
+    .history => List<History.Entry>,
     .rng => Rng,
     .setCharacter(Character) => self,
     .setWorld(World) => self,
@@ -50,6 +56,7 @@ export {
     .setLastCave(Option<Types.Pos>) => self,
     .setRecipes(List<Recipes.Recipe>) => self,
     .setGenerator(Recipes.Generator) => self,
+    .setHistory(List<History.Entry>) => self,
     .setRng(Rng) => self,
   }
 
@@ -61,11 +68,11 @@ export {
 
 def New = [world, pos, rng] (
   Character.Initial, world, pos, 0, Pages.InitialWheel, .none!,
-  Recipes.Initial, Recipes.InitialGenerator, rng,
+  Recipes.Initial, Recipes.InitialGenerator, .end!, rng,
 )!
 
-def Fields = [(character, world, pos, turn, wheel, lastCave, recipes, generator, rng)!] begin box case {
-  .state => (character, world, pos, turn, wheel, lastCave, recipes, generator, rng)!,
+def Fields = [(character, world, pos, turn, wheel, lastCave, recipes, generator, history, rng)!] begin box case {
+  .state => (character, world, pos, turn, wheel, lastCave, recipes, generator, history, rng)!,
   .character => character,
   .world => world,
   .pos => pos,
@@ -74,6 +81,7 @@ def Fields = [(character, world, pos, turn, wheel, lastCave, recipes, generator,
   .lastCave => lastCave,
   .recipes => recipes,
   .generator => generator,
+  .history => history,
   .rng => rng,
   .setCharacter(character) => loop,
   .setWorld(world) => loop,
@@ -83,6 +91,7 @@ def Fields = [(character, world, pos, turn, wheel, lastCave, recipes, generator,
   .setLastCave(lastCave) => loop,
   .setRecipes(recipes) => loop,
   .setGenerator(generator) => loop,
+  .setHistory(history) => loop,
   .setRng(rng) => loop,
 }
 
@@ -90,3 +99,6 @@ def Random = [state, n]
   let fields = Fields(state) in
   let (value) rng = Rng.Below(fields.rng, n) in
   (value) fields.setRng(rng).state
+
+def Record = [state, event] let fields = Fields(state) in
+  fields.setHistory(.item((fields.turn, event)!) fields.history).state

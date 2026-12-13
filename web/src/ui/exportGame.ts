@@ -1,13 +1,15 @@
 // Exports the game being played as a JSON file, so that finished (or unfinished) games can be kept and
-// analysed. The log is the whole history, as the log panel shows it (every question with its answer,
-// the bot's actions, each turn's marker; undone moves are cut out). The stored save (the game's own
-// state, as of the start of the last turn) is included so that a game can be carried on from it.
+// analysed. `history` is the game's own record of what happened (kept by the Par game in its state:
+// every move, trade, draw of the dice and so on, with the turn; undone moves are not in it). `log` is
+// the text the log panel shows. The stored save (the game's state, as of the start of the last turn) is
+// included so that a game can be carried on from it.
+import type { HistoryEntry } from "../engine/data";
 import type { GameView } from "../engine/model";
 import { readSave } from "./useGame";
 
 export type GameExport = {
   format: "a-cure-for-my-dragon/game";
-  version: 1;
+  version: 2;
   exportedAt: string;
   seed: string | null;
   // How the game stands: won, a dead end, or still being played.
@@ -15,6 +17,9 @@ export type GameExport = {
   turn: number | null;
   // The state at the end of the history: position, character (inventory, skills, artifacts), recipes.
   final: { pos: GameView["pos"]; character: GameView["character"]; recipes: GameView["recipes"] } | null;
+  // What happened, in order, from the setup to now: the game's own record.
+  history: HistoryEntry[];
+  // What the log panel shows.
   log: string[];
   // The game's saved state, which the game can be resumed from (opaque; ignore it when reading the log).
   save: ReturnType<typeof readSave>;
@@ -29,12 +34,13 @@ export function buildExport(args: {
   const { log, view, ended, seed } = args;
   return {
     format: "a-cure-for-my-dragon/game",
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     seed: seed ?? null,
     status: ended ?? "inProgress",
     turn: view?.turn ?? null,
     final: view ? { pos: view.pos, character: view.character, recipes: view.recipes } : null,
+    history: view?.history ?? [],
     log,
     save: readSave(),
   };
@@ -46,9 +52,19 @@ export function exportFileName(e: GameExport): string {
   return `dragon-${seed}-turn${e.turn ?? 0}-${e.status}-${stamp}.json`;
 }
 
+// JSON with one history entry (and one log line) per line, and the rest compact: the saved state is
+// deeply nested, and indenting it would make the file many times larger.
+export function serialize(e: GameExport): string {
+  const lines = (items: unknown[]) => (items.length === 0 ? "[]" : `[\n${items.map((x) => " " + JSON.stringify(x)).join(",\n")}\n]`);
+  const fields = Object.entries(e).map(([key, value]) =>
+    `${JSON.stringify(key)}: ${key === "history" || key === "log" ? lines(value as unknown[]) : JSON.stringify(value)}`,
+  );
+  return `{\n${fields.join(",\n")}\n}\n`;
+}
+
 // Hands the file to the browser as a download.
 export function downloadExport(e: GameExport): void {
-  const blob = new Blob([JSON.stringify(e, null, 1)], { type: "application/json" });
+  const blob = new Blob([serialize(e)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

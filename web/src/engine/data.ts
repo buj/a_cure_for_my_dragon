@@ -411,6 +411,109 @@ export function botEvent(raw: Raw): BotEvent {
   }
 }
 
+// What happened in the game (`History.Entry`): the turn, and the event. The game keeps them latest
+// first; `gameView` turns them around.
+export type HistoryEvent =
+  | { kind: "start"; pos: Position }
+  | { kind: "placed"; resource: AlchemicalResource; pos: Position }
+  | { kind: "moved"; pos: Position }
+  | { kind: "collected"; resource: AlchemicalResource }
+  | { kind: "built"; pos: Position; resource: AlchemicalResource }
+  | { kind: "traded"; paid: InventoryOpt; got: InventoryOpt }
+  | { kind: "swapped"; give: Dialect; get: Dialect }
+  | { kind: "translated"; dialect: Dialect }
+  | { kind: "learned"; skill: Skill }
+  | { kind: "dialect"; recipe: number; dialect: Dialect }
+  | { kind: "ingredients"; recipe: number; pair: [AlchemicalResource, AlchemicalResource]; amounts: [number, number] }
+  | { kind: "gave"; recipe: number; goods: PerResource }
+  | { kind: "page" | "bought"; pos: Position; page: LostPage }
+  | { kind: "barrel"; found: InventoryOpt }
+  | { kind: "artifact"; artifact: Artifact }
+  | { kind: "emptyChest" }
+  | { kind: "leftCave" | "portal"; from: Position; to: Position };
+export type HistoryEntry = { turn: number; event: HistoryEvent };
+
+export function historyEntry(raw: Raw): HistoryEntry {
+  const [t, e] = parts(raw, 2);
+  const { tag, value } = either(e);
+  let event: HistoryEvent;
+  switch (tag) {
+    case "start":
+    case "moved":
+      event = { kind: tag, pos: pos(value) };
+      break;
+    case "placed": {
+      const [r, p] = parts(value, 2);
+      event = { kind: "placed", resource: resource(r), pos: pos(p) };
+      break;
+    }
+    case "collected":
+      event = { kind: "collected", resource: resource(value) };
+      break;
+    case "built": {
+      const [p, r] = parts(value, 2);
+      event = { kind: "built", pos: pos(p), resource: resource(r) };
+      break;
+    }
+    case "traded": {
+      const [paid, got] = parts(value, 2);
+      event = { kind: "traded", paid: inventoryOpt(paid), got: inventoryOpt(got) };
+      break;
+    }
+    case "swapped": {
+      const [give, get] = parts(value, 2);
+      event = { kind: "swapped", give: dialect(give), get: dialect(get) };
+      break;
+    }
+    case "translated":
+      event = { kind: "translated", dialect: dialect(value) };
+      break;
+    case "learned":
+      event = { kind: "learned", skill: skill(value) };
+      break;
+    case "dialect": {
+      const [i, d] = parts(value, 2);
+      event = { kind: "dialect", recipe: nat(i), dialect: dialect(d) };
+      break;
+    }
+    case "ingredients": {
+      const [i, pair, first, second] = parts(value, 4);
+      const [a, b] = parts(pair, 2);
+      event = { kind: "ingredients", recipe: nat(i), pair: [resource(a), resource(b)], amounts: [nat(first), nat(second)] };
+      break;
+    }
+    case "gave": {
+      const [i, goods] = parts(value, 2);
+      event = { kind: "gave", recipe: nat(i), goods: perResource(goods) };
+      break;
+    }
+    case "page":
+    case "bought": {
+      const [p, page] = parts(value, 2);
+      event = { kind: tag, pos: pos(p), page: lostPage(page) };
+      break;
+    }
+    case "barrel":
+      event = { kind: "barrel", found: inventoryOpt(value) };
+      break;
+    case "artifact":
+      event = { kind: "artifact", artifact: artifact(value) };
+      break;
+    case "emptyChest":
+      event = { kind: "emptyChest" };
+      break;
+    case "leftCave":
+    case "portal": {
+      const [from, to] = parts(value, 2);
+      event = { kind: tag, from: pos(from), to: pos(to) };
+      break;
+    }
+    default:
+      return fail("History.Event", e);
+  }
+  return { turn: nat(t), event };
+}
+
 // What the bot would do (`Plan.Advice`): the action, the hex it heads for, and why.
 export type Reason =
   | { kind: "collect" | "build"; resource: AlchemicalResource }
@@ -453,6 +556,7 @@ export function gameView(f: {
   wheel: LostPagesGenerator;
   lastCave: Position | undefined;
   generator: RecipeGenerator;
+  history: HistoryEntry[];
   actions: Action[];
 }): GameView {
   const view: GameView = {
@@ -463,6 +567,8 @@ export function gameView(f: {
     recipes: f.recipes,
     lostPages: f.wheel,
     recipeGenerator: f.generator,
+    // The game keeps the latest first; here it is in the order it happened.
+    history: [...f.history].reverse(),
     actions: f.actions,
   };
   if (f.lastCave !== undefined) view.lastVisitedCave = f.lastCave;
