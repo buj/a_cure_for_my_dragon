@@ -45,6 +45,10 @@ export {
     // The Golden Die was offered a second roll: (the first result, whether the player rolled again). The
     // result that counts is in the event that follows (a dialect, a page, a barrel, …).
     .goldenDie(Drawn, Bool)!,
+    // How the game ended (the view says so once it has: it is not kept in the state, so that undoing the
+    // last move takes it away): all three potions made and home again, or a dead end.
+    .won!,
+    .deadEnd!,
     // Came out of a cave: (the cave, where the player stepped out). The visit took four turns.
     .leftCave(Types.Pos, Types.Pos)!,
     // Used a portal: (the portal, where the player came out).

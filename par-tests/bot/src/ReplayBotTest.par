@@ -53,7 +53,7 @@ def Drive = [game] do {
   let steps: Nat = 0
 } in Nat.Repeat(1000).begin.case {
   .end! => do {
-    let (_) rest = game
+    let (_) (_) rest = game
   } in rest.case {
     .done(_)! => .gaveUp!,
     .diverged(_)! => .gaveUp!,
@@ -62,7 +62,7 @@ def Drive = [game] do {
     } in .gaveUp!,
   },
   .step more => do {
-    let (_) rest = game
+    let (_) (_) rest = game
   } in rest.case {
     .done(state)! => .done(state, steps)!,
     .diverged(at)! => .diverged at,
@@ -105,7 +105,8 @@ def TestReplayFromTheMiddle: [Test] ! = [test] do {
 
 def TestReplayAGameWithEverything: [Test] ! = [test] do {
   // The sandbox game has every skill and artifact, so the bot goes to caves, uses the Golden Die and so on.
-  let played = BotPlays(Game.Resume(Game.SandboxState("replay sandbox")), 60)
+  // (Few actions: with all that, the bot wins soon after, and a test gets 60 seconds.)
+  let played = BotPlays(Game.Resume(Game.SandboxState("replay sandbox")), 28)
   test.check("it used the Golden Die", List.Any(State.Fields(played).history, box [(_, e)!] e is .goldenDie _))
   let ! = Replays(test, Replay.From(Game.SandboxState("replay sandbox"), played, 0), played, 0)
 } in !

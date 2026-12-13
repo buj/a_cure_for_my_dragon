@@ -42,7 +42,8 @@ export type Ask =
 export interface Bridge {
   board(world: World): void;
   show(view: GameView): void;
-  log(line: string): void;
+  // The bot's action begins here (what it wrote in the history is marked in the log).
+  botActs(): void;
   ask<S extends AskSpec>(spec: S): Promise<Answer<S>>;
   over(ending: "won" | "deadEnd" | null): void;
   // Remembers how long the log is (before an action), and goes back to the last such point (undo).
@@ -54,4 +55,10 @@ export interface Bridge {
   autoCollect(): boolean;
   // The bot's advice for this turn (null once something is done).
   hint(advice: Advice | null): void;
+  // A state the game went through, when its history was this long: a point to start a later replay from.
+  snapshot(at: number, state: SavedState): void;
+  // A replay goes on after a pause (a short one, none when skipping); false if it was abandoned.
+  replayPause(): Promise<boolean>;
+  // The replay is over: the game goes on from where it was (with a note, if the replay stopped early).
+  endReplay(note: string | null): void;
 }

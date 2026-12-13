@@ -154,7 +154,7 @@ export const mapRules = {
   forest: `{icon:loc-forest} You can enter forests once you have learned ${withIcon(Skill.WoodlandExplorer)}, and mushroom farms are built here.`,
   mountain: `{icon:loc-mountains} You can cross mountains once you have learned ${withIcon(Skill.Mountaineering)}, and beehives are built here.`,
   lake: "{icon:loc-lake} Lakes can never be entered or crossed, and lily ponds are built here.",
-  start: "{icon:loc-start} This is your starting point: come back here with all three potions to win.",
+  start: "{icon:loc-start} Kaspen, your dragon, rests at your starting point: come back here with all three potions to win.",
   production: "This production building gives you its goods for free whenever you interact with it.",
   wizard: "You are here.",
   visited: (turn: number) => `You visited this hex on turn ${turn}, so you can't stop or build here, but you may pass over it.`,

@@ -24,7 +24,14 @@ A Vite + React app that runs the Par game (`../par-app`: the game in `../par` an
     log panel is written from it (`src/ui/logText.ts`), with the UI's own lines (the questions and
     answers, hints, undo) put among it, each by how much history there was when it was said. The
     game menu's "💾 Export this game" downloads the history as JSON, with the log, the outcome and
-    the saved state (`src/ui/exportGame.ts`), for keeping and analysing games;
+    the saved state (`src/ui/exportGame.ts`), for keeping and analysing games. "📂 Load a game…" in the
+    same menu loads such a file (or a bare save) again (`src/ui/loadGame.ts`); a file from other rules
+    (`RULES_VERSION` in `exportGame.ts`, to be raised when a change to the rules stops old games from
+    replaying) is refused;
+  - every row of the log has a ⟲ button that replays the game from there (`replay` in `driver.ts`,
+    and `../par/src/dragon/Replay.par`): the game shows each recorded action in turn (⏭ skips to the
+    last), and when it is back at the last move you play on. A history that doesn't replay (the rules
+    changed) says so, and the game carries on from where it was;
   - the bot (from `../par-bot`, also in Par): 💡 Hint shows what it would do (on the board and in the
     log), 🤖 plays one action for you, "let the bot play" lets it play on its own, and "Let the bot
     set up a game" starts a game it sets up. What it plays can be undone like anything else.

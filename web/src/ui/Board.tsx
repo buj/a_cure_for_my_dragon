@@ -85,7 +85,6 @@ function hexTip(cell: Cell): string | undefined {
         return mapRules.visited(o.data.turnNumber);
     }
   }
-  if (cell.isStartingPosition) return mapRules.start;
   switch (cell.terrain) {
     case WorldTerrainType.Forest:
       return mapRules.forest;
@@ -113,7 +112,14 @@ function worldElements(world: World, turn: number, wizard: Position | null) {
   return world.listHexes().flatMap(({ pos, value: cell }) => {
     const c = centerOf(pos);
     const key = `${pos.x},${pos.y}`;
-    if (cell.isStartingPosition && cell.object === undefined) return [<Mark key={key} at={c}>🐉</Mark>];
+    // The dragon has the hint about the starting point (not the hex, or the post on it).
+    if (cell.isStartingPosition && cell.object === undefined) {
+      return [
+        <Mark key={key} at={c} tip={mapRules.start}>
+          🐉
+        </Mark>,
+      ];
+    }
     if (cell.object === undefined) return [];
     switch (cell.object.type) {
       case WorldObjectType.PreviouslyVisited: {

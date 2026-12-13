@@ -1,59 +1,59 @@
 // Runs the driver for one game and turns its requests into React state. Also keeps the game saved
-// in localStorage (the state the game hands over, and the log's own lines), and cuts those back on undo.
+// in localStorage (the state the game hands over, and which actions were the bot's, cut back on undo).
 // What happened in the game is in the log as the game's history says (see logText.ts).
 import React from "react";
 import type { Advice } from "../engine/data";
 import type { GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
 import type { SavedState } from "../engine/protocol";
-import { play, resume, watch } from "./driver";
-import { buildLog, type UiLine } from "./logText";
+import { play, replay, resume, watch } from "./driver";
+import { buildLog, type BotRanges, type LogRow } from "./logText";
 import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
-
-// `seed`: the game's seed, shown again in the seed box when the game is carried on. `uiLog`: the log's
-// own lines (what happened in the game is in the state's history). `version`: 2 since the game keeps
-// its history in the state; a version 1 save can't be read by it.
-export type Save = { version: 2; state: SavedState; uiLog: UiLine[]; seed?: string };
-
-const SAVE_KEY = "a-cure-for-my-dragon/save";
-
-export function readSave(): Save | null {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw === null) return null;
-    const save = JSON.parse(raw) as Save;
-    return save.version === 2 ? save : null;
-  } catch {
-    return null;
-  }
-}
+import { SAVE_KEY, type Save } from "./save";
 
 // What starts a game: a new value starts a new game.
 export type Start =
   | { kind: "new"; seed: string; n: number }
   // A new game set up by the bot.
   | { kind: "bot"; seed: string; n: number }
-  | { kind: "load"; save: Save; n: number };
+  | { kind: "load"; save: Save; n: number }
+  // A game that is played again from event `from` (see `replay` in driver.ts), then carried on: `save` is
+  // the game as it is, to come back to.
+  | { kind: "replay"; seed: string; save: Save; from: number; snapshot?: SavedState; n: number };
 
 export type GameUi = {
   world: World | null;
   view: GameView | null;
   ask: Ask | null;
-  // The log's own lines (the game's history comes with the view).
-  lines: UiLine[];
+  // Which events of the history the bot's actions wrote (the history itself comes with the view).
+  bot: BotRanges;
   ended: "won" | "deadEnd" | null;
   error: string | null;
   // The bot's advice for this turn, once asked for.
   hint: Advice | null;
+  // Whether a game is being played again.
+  replaying: boolean;
+  // Something to tell about (a replay that couldn't go through).
+  note: string | null;
 };
 
-const empty: GameUi = { world: null, view: null, ask: null, lines: [], ended: null, error: null, hint: null };
+const empty: GameUi = { world: null, view: null, ask: null, bot: [], ended: null, error: null, hint: null, replaying: false, note: null };
 
 // How long the bot waits between actions when it plays on its own, so that each can be followed.
 const AUTOPLAY_DELAY_MS = 350;
+// How long a replay waits between actions, unless it is skipped to the end.
+const REPLAY_DELAY_MS = 600;
+// States of the game are kept to start a replay from (see `snapshotFor`), this many events apart at most: a
+// state is big, and a replay then has no more than this to play before the point it was asked for.
+const SNAPSHOT_EVERY = 20;
 
 export function useGame(program: ParProgram | null, start: Start | null, autoCollect: React.RefObject<boolean>) {
   const [ui, setUi] = React.useState<GameUi>(empty);
+  // Whether the replay in progress is to go on without pauses; and the game as it was last saved.
+  const skipping = React.useRef(false);
+  const lastSave = React.useRef<Save | null>(null);
+  // States the game went through, when its history was `at` long, the shortest first.
+  const snapshots = React.useRef<Array<{ at: number; state: SavedState }>>([]);
 
   React.useEffect(() => {
     if (program === null || start === null) return;
@@ -62,32 +62,60 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     const update = (f: (u: GameUi) => GameUi) => {
       if (live) setUi(f);
     };
-    // The log's own lines, kept here too so that saves and undo can use them at once; and how long the
-    // game's history was when the last view came, for the lines said since.
-    let lines: UiLine[] = start.kind === "load" ? start.save.uiLog : [];
+    // Which events the bot's actions wrote, kept here too so that saves and undo can use it at once; how long
+    // the game's history was when the last view came; and where it was when a bot's action began.
+    let bot: BotRanges = start.kind === "load" ? start.save.bot : [];
+    skipping.current = false;
     let historyLength = 0;
+    let botFrom: number | null = null;
     const seed = start.kind === "load" ? start.save.seed : start.seed;
+    if (start.kind === "load") lastSave.current = start.save;
+    // (A replay goes on with the states of the game it replays; any other start is another game.)
+    if (start.kind !== "replay") snapshots.current = [];
+    const keep = (at: number, state: SavedState) => {
+      const list = snapshots.current;
+      const i = list.findIndex((s) => s.at === at);
+      if (i >= 0) list[i] = { at, state };
+      else if (!list.some((s) => Math.abs(s.at - at) < SNAPSHOT_EVERY)) snapshots.current = [...list, { at, state }].sort((a, b) => a.at - b.at);
+    };
     const marks: number[] = [];
-    setUi({ ...empty, lines });
+    setUi({ ...empty, bot, replaying: start.kind === "replay" });
     const bridge: Bridge = {
       board: (world) => update((u) => ({ ...u, world })),
       show: (view) => {
         historyLength = view.history.length;
-        update((u) => ({ ...u, view, world: view.world }));
+        // (After an undo, the states from the undone part are another game's.)
+        if (start.kind !== "replay") snapshots.current = snapshots.current.filter((s) => s.at <= historyLength);
+        // The bot's action is done: what it wrote is what the history gained.
+        if (botFrom !== null && historyLength > botFrom) bot = [...bot, [botFrom, historyLength]];
+        botFrom = null;
+        update((u) => ({ ...u, view, world: view.world, bot }));
       },
-      log: (text) => {
-        lines = [...lines, { at: historyLength, text }];
-        update((u) => ({ ...u, lines }));
+      botActs: () => {
+        botFrom = historyLength;
       },
       over: (ended) => update((u) => ({ ...u, ended })),
-      checkpoint: () => marks.push(lines.length),
+      checkpoint: () => marks.push(bot.length),
       rewind: () => {
         const mark = marks.pop();
-        if (mark !== undefined) lines = lines.slice(0, mark);
-        update((u) => ({ ...u, lines }));
+        if (mark !== undefined) bot = bot.slice(0, mark);
+        botFrom = null;
+        update((u) => ({ ...u, bot }));
       },
       saved: (state) => {
-        if (live) localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 2, state, uiLog: lines, seed } satisfies Save));
+        if (!live) return;
+        const save: Save = { version: 3, state, bot, seed };
+        lastSave.current = save;
+        keep(historyLength, state);
+        localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+      },
+      snapshot: (at, state) => keep(at, state),
+      replayPause: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(live), skipping.current ? 0 : REPLAY_DELAY_MS)),
+      endReplay: (note) => {
+        // Back to the game as it was (and a note, if the replay didn't go through).
+        if (start.kind === "replay") bot = [...start.save.bot];
+        marks.length = 0;
+        update((u) => ({ ...u, bot, replaying: false, note }));
       },
       autoCollect: () => autoCollect.current ?? true,
       hint: (hint) => update((u) => ({ ...u, hint })),
@@ -103,9 +131,11 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     const run =
       start.kind === "load"
         ? resume(program, start.save.state, bridge)
-        : start.kind === "bot"
-          ? watch(program, start.seed, bridge)
-          : play(program, start.seed, bridge);
+        : start.kind === "replay"
+          ? replay(program, start.seed, start.save.state, start.from, start.snapshot, bridge)
+          : start.kind === "bot"
+            ? watch(program, start.seed, bridge)
+            : play(program, start.seed, bridge);
     run.catch((e: unknown) => {
       console.error(e);
       update((u) => ({ ...u, error: String(e) }));
@@ -148,6 +178,14 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     return () => clearTimeout(timer);
   }, [autoplay, ask, ui.ended, ui.error]);
   // The log as shown: the game's history, with the log's own lines among it.
-  const log = React.useMemo(() => buildLog(ui.lines, ui.view?.history ?? []), [ui.lines, ui.view]);
-  return { ...ui, log, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
+  const log: LogRow[] = React.useMemo(() => buildLog(ui.bot, ui.view?.history ?? []), [ui.bot, ui.view]);
+  // Plays the rest of a replay without pauses.
+  const skipReplay = () => {
+    skipping.current = true;
+  };
+  // The game as it was last saved, to replay it from.
+  const snapshot = () => lastSave.current;
+  // The latest state the game is known to have gone through at or before event `at`, to start a replay from.
+  const snapshotFor = (at: number): SavedState | undefined => [...snapshots.current].reverse().find((s) => s.at <= at)?.state;
+  return { ...ui, log, skipReplay, snapshot, snapshotFor, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
 }
