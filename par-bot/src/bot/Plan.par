@@ -235,8 +235,8 @@ dec WantsPage : [State, Types.Dialect, Nat] Bool
 def WantsPage = [state, d, price] if {
   Inventory.PageRoom(Inv(state), d) == 0 => .false!,
   Shortfall(state, d) > 0 => .true!,
-  // A sage teaches only after translating a page: one to learn a key skill with.
-  Reserve(state) > 0 and price <= 1 and RawPages(state) == 0 => .true!,
+  // A sage teaches only after translating a page: one to learn a wanted skill with.
+  WantedSkills(state) != .end! and price <= 1 and RawPages(state) == 0 => .true!,
   Character.HasSkill(State.Fields(state).character, .negotiation!) and price <= 1 and TotalShortfall(state) > Surplus(state) => .true!,
   List.Contains(Possible(state), d) and price <= 1 and SpecHeld(state) <= SpecLimit(state) => .true!,
   else => .false!,
