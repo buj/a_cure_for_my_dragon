@@ -1,12 +1,12 @@
 // Exports the game being played as a JSON file, so that finished (or unfinished) games can be kept and
 // analysed. `history` is the game's own record of what happened (kept by the Par game in its state:
 // every move, trade, draw of the dice and so on, with the turn; undone moves are not in it). The log panel
-// is not in the file: it is that history in words (logText.ts), with the UI's own lines (`save.uiLog`) among
-// it. The stored save (the game's state, as of the start of the last turn) is included so that a game can
-// be carried on from it.
+// is not in the file: it is that history in words (logText.ts), the bot's actions marked (`save.bot`). The
+// stored save (the game's state, as of the start of the last turn) is included so that a game can be
+// carried on from it.
 import type { HistoryEntry } from "../engine/data";
 import type { GameView } from "../engine/model";
-import { readSave } from "./useGame";
+import { readSave } from "./save";
 
 // Which rules the game was recorded under. Raise it when a change to the rules makes the games recorded
 // before it stop replaying (a file with another number is not loaded).
@@ -26,7 +26,7 @@ export type GameExport = {
   // What happened, in order, from the setup to now: the game's own record.
   history: HistoryEntry[];
   // The game's saved state, which the game can be resumed from. Opaque (and it holds the history again),
-  // except for `uiLog`, the log's own lines: the questions and answers, hints, and so on.
+  // except for `bot`: which events of the history the bot's actions wrote, as ranges `[from, to)` of indices.
   save: ReturnType<typeof readSave>;
 };
 

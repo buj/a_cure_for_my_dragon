@@ -235,10 +235,13 @@ def SetUp = [seed, <k> player] chan result {
 
 def Resume = [state] chan player {
   player.begin@turn
-  player(ViewOf(state))
-  if Rules.Victory(state) => { player.won! }
+  // What the view and the checks after it need, worked out once.
   let actions = Actions(state)
-  if Rules.DeadEnd(state) or actions == .end! => { player.deadEnd! }
+  let won = Rules.Victory(state)
+  let stuck = Rules.DeadEnd(state) or actions == .end!
+  player(ViewOf(state, actions, won, stuck))
+  if won => { player.won! }
+  if stuck => { player.deadEnd! }
   player.turn
   player.case {
     .quit* => { player! }
@@ -304,8 +307,10 @@ def Resume = [state] chan player {
   }
 }
 
-dec ViewOf : [State] View
-def ViewOf = [state] let fields = State.Fields(state) in box case {
+// The view of a state: with the actions it offers, whether the game is won, and whether it is a dead end
+// (all three worked out by the caller, once). The history has how the game ended on the end of it, if it has.
+dec ViewOf : [State, List<Action>, Bool, Bool] View
+def ViewOf = [state, actions, won, stuck] let fields = State.Fields(state) in box case {
   .turn => fields.turn,
   .pos => fields.pos,
   .world => fields.world,
@@ -315,8 +320,12 @@ def ViewOf = [state] let fields = State.Fields(state) in box case {
   .wheel => fields.wheel,
   .lastCave => fields.lastCave,
   .generator => fields.generator,
-  .history => fields.history,
-  .actions => Actions(state),
+  .history => if {
+    won => .item((fields.turn, .won!)!) fields.history,
+    stuck => .item((fields.turn, .deadEnd!)!) fields.history,
+    else => fields.history,
+  },
+  .actions => actions,
 }
 
 def Actions = [state] do {

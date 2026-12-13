@@ -371,7 +371,9 @@ export type HistoryEvent =
   | { kind: "barrel"; found: InventoryOpt }
   | { kind: "artifact"; artifact: Artifact }
   | { kind: "emptyChest" }
-  | { kind: "leftCave" | "portal"; from: Position; to: Position };
+  | { kind: "leftCave" | "portal"; from: Position; to: Position }
+  // How the game ended (the game says so at the end of the history once it has).
+  | { kind: "won" | "deadEnd" };
 // A result of the dice (`History.Drawn`), as the Golden Die offered it.
 export type Drawn =
   | { kind: "dialect"; dialect: Dialect }
@@ -481,6 +483,10 @@ export function historyEntry(raw: Raw): HistoryEntry {
       break;
     case "emptyChest":
       event = { kind: "emptyChest" };
+      break;
+    case "won":
+    case "deadEnd":
+      event = { kind: tag };
       break;
     case "leftCave":
     case "portal": {

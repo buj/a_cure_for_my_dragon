@@ -31,11 +31,11 @@ await openMenu();
 await page.locator("#seedInput").fill("bot e2e");
 await page.getByText("Let the bot set up a game").click();
 await page.getByTestId("status").getByText('turn 0 · seed "bot e2e"', { exact: true }).waitFor();
-check((await logText()).includes("set up by the bot"), "the bot sets up");
+check((await logText()).includes("Set out from"), "the bot sets up");
 
 await page.getByText("💡 Hint").click();
 await page.getByTestId("hint").waitFor();
-check((await logText()).includes("💡 The bot would"), "a hint, on the board and in the log");
+check(await page.getByTestId("hint").isVisible(), "a hint, on the board");
 
 let t0 = Date.now();
 for (let i = 0; i < 5; i++) {
@@ -59,8 +59,8 @@ await page.locator("#autoplay").uncheck();
 await page.getByText("🤖 Bot: play one action").and(page.locator(":enabled")).waitFor();
 const at = await turn();
 await page.getByText("Undo (ctrl + z)").click();
-await page.getByText("↩ Undone.").last().waitFor();
-check((await turn()) <= at, "the bot's action can be undone");
+await page.waitForFunction((n) => Number(document.querySelector("[data-testid=status]").textContent.split(" ")[1]) < n, at);
+check((await turn()) < at, "the bot's action can be undone");
 
 await page.screenshot({ path: process.env.SHOT ?? "e2e-bot.png" });
 check(errors.length === 0, `no console errors ${errors.join("; ")}`);

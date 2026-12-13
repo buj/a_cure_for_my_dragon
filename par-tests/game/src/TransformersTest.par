@@ -165,8 +165,11 @@ def TestUndoAWin: [Test] ! = [test] do {
   let (view) rest = Act(game, box [a] a == .move (-5, 0)!)
   rest.case {
     .won ending => {
+      // The history says how the game ended, on the end of it (the latest first).
+      test.check("the win is the last of the history", List.First(view.history) == .some (1, .won!)!)
       let (view) game = ending.undo
       test.check("after undoing the win, back before the last move", view.pos == (-4, 0)!)
+      test.check("and the history doesn't say it ended", List.First(view.history) != .some (1, .won!)!)
       let ! = QuitPlay((view) game)
     }
     .turn turn => {

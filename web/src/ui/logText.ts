@@ -1,22 +1,16 @@
-// The log panel's text. The game keeps its own history (Par's `History`), and what happened in the
-// game is written from it here; the log's own lines (the questions asked and the answers, hints, undo,
-// how the game ended) are kept by the UI, each with how much of the history there was when it was said.
-// `buildLog` puts the two together, in order.
+// The log panel's text, written from the game's history (Par's `History`): everything it says is what
+// the game recorded, so the log is not kept anywhere. The one thing the history can't know is who played:
+// the actions the bot took are marked with a 🤖, from `BotRanges`.
 import type { Drawn, HistoryEntry, HistoryEvent } from "../engine/data";
 import { AlchemicalResource } from "../engine/model";
 import { alchemyStr, artifactStr, dialectStr, inventoryOptStr, lostPageStr, posStr, skillStr, swapStr, tradeStr, unaryStr } from "./text";
 
-// A row of the log as shown: its text, and the length of the game's history at the point it tells of (the
-// event it is about, or for the log's own lines how much had happened when it was said). Replaying the
-// game from a row starts there.
+// A row of the log as shown: its text, and the position in the game's history of the event it is about.
+// Replaying the game from a row starts there.
 export type LogRow = { text: string; at: number };
 
-// A line of the log that isn't about what happened in the game. `at`: the length of the history when
-// it was said, so that it comes before what its answer led to.
-//
-// `bot`: the bot's action begins here (it has no text of its own): what the game wrote for it, up to the
-// next line, is marked with a 🤖.
-export type UiLine = { at: number; text: string; bot?: true };
+// Which events of the history the bot's actions wrote: ranges of indices `[from, to)`.
+export type BotRanges = Array<[number, number]>;
 
 // A result of the dice in words.
 function drawnStr(d: Drawn): string {
@@ -36,15 +30,19 @@ function drawnStr(d: Drawn): string {
   }
 }
 
-// What an event says in the log (nothing for the setup, whose questions and answers are in the log
-// already).
+// What an event says in the log.
 function eventLines(e: HistoryEvent): string[] {
   switch (e.kind) {
     case "start":
+      return [`Set out from ${posStr(e.pos)}.`];
     case "placed":
-      return [];
+      return [`Built a ${alchemyStr(e.resource)} building at ${posStr(e.pos)}.`];
     case "moved":
       return [`Moved to ${posStr(e.pos)}.`];
+    case "won":
+      return ["🐉 Kaspen is cured! You won."];
+    case "deadEnd":
+      return ["☠️ A dead end: there is nowhere left to go."];
     case "collected":
       return [`Collected ${alchemyStr(e.resource)} (as much as fits).`];
     case "built":
@@ -93,8 +91,8 @@ function entryLines(entry: HistoryEntry): string[] {
   const marker = `— Turn ${entry.turn} —`;
   switch (event.kind) {
     case "placed":
-      // The mushroom farm is the last of the setup.
-      return event.resource === AlchemicalResource.Mushroom ? [marker] : [];
+      // The mushroom farm is the last of the setup, which ends with turn 0.
+      return event.resource === AlchemicalResource.Mushroom ? [...eventLines(event), marker] : eventLines(event);
     case "moved":
     case "leftCave":
     case "portal":
@@ -104,24 +102,15 @@ function entryLines(entry: HistoryEntry): string[] {
   }
 }
 
-// The log: the UI's lines, each followed by what happened in the game up to the next of them. (After an
-// undo the history is shorter than the lines say; then it is all there already.)
-export function buildLog(lines: UiLine[], history: HistoryEntry[]): LogRow[] {
+// The log: the history in words, the bot's actions marked.
+export function buildLog(bot: BotRanges, history: HistoryEntry[]): LogRow[] {
   const out: LogRow[] = [];
-  let done = 0;
-  // What the next entries are marked with: a 🤖 after the line that says the bot acts (not a turn's marker).
-  let mark = "";
-  const upTo = (n: number) => {
-    for (; done < Math.min(n, history.length); done++) {
-      for (const text of entryLines(history[done]!)) out.push({ text: text.startsWith("—") ? text : mark + text, at: done });
+  history.forEach((entry, at) => {
+    const byBot = bot.some(([from, to]) => at >= from && at < to);
+    for (const text of entryLines(entry)) {
+      // (The turn's marker is not the bot's.)
+      out.push({ text: byBot && !text.startsWith("—") ? `🤖 ${text}` : text, at });
     }
-  };
-  for (const line of lines) {
-    // The history up to where the line was said comes before it.
-    upTo(line.at);
-    mark = line.bot ? "🤖 " : "";
-    if (!line.bot) out.push({ text: line.text, at: line.at });
-  }
-  upTo(history.length);
+  });
   return out;
 }

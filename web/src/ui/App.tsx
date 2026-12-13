@@ -8,7 +8,8 @@ import Tooltips from "./Tooltips";
 import { buildExport, downloadExport } from "./exportGame";
 import { parseGameFile } from "./loadGame";
 import PromptPanel from "./PromptPanel";
-import { readSave, useGame, type Start } from "./useGame";
+import { readSave } from "./save";
+import { useGame, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
 import type { Action } from "../engine/data";
 
@@ -205,7 +206,7 @@ export default function App() {
         {/* minHeight 0: the row keeps the height it's given, so the log and the side panels scroll in
             their own columns while the board stays where it is. */}
         <div style={{ display: "flex", overflowY: "clip", flexGrow: 1, minHeight: 0 }}>
-          <PromptPanel log={game.log} ask={game.ask} ended={game.ended} error={game.error} onReplay={game.replaying || gameSeed === undefined ? null : replayFrom} />
+          <PromptPanel log={game.log} ask={game.ask} ended={game.ended} error={game.error} note={game.note} onReplay={game.replaying || gameSeed === undefined ? null : replayFrom} />
           <Board
             world={game.world}
             turn={view?.turn ?? 0}

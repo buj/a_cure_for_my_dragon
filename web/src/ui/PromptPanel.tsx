@@ -9,10 +9,12 @@ export default function PromptPanel(props: {
   ask: Ask | null;
   ended: string | null;
   error: string | null;
+  // Something to tell about (a replay that couldn't go through).
+  note: string | null;
   // Plays the game again from a row of the log (not offered while one is being played, or without it).
   onReplay: ((at: number) => void) | null;
 }) {
-  const { log, ask, ended, error, onReplay } = props;
+  const { log, ask, ended, error, note, onReplay } = props;
   // Keeps the log scrolled to the bottom, within its own column (as the earlier version did): the
   // page itself never scrolls.
   const container = React.useRef<HTMLDivElement>(null);
@@ -52,6 +54,7 @@ export default function PromptPanel(props: {
             {ask.kind === "ending" && <button onClick={() => ask.answer("undo")}>Undo the last move</button>}
           </div>
         )}
+        {note && <div className="historyEntry">{note}</div>}
         {ended && <div className="historyEntry">The game is over.</div>}
         {error && <div className="errorPrompt">{error}</div>}
       </div>

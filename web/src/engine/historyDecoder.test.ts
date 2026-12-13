@@ -24,6 +24,11 @@ describe("historyEntry", () => {
     expect(historyEntry(tup(40, { tag: "potion", value: 2 }))).toEqual({ turn: 40, event: { kind: "potion", recipe: 2 } });
   });
 
+  it("decodes how the game ended", () => {
+    expect(historyEntry(tup(60, unit("won")))).toEqual({ turn: 60, event: { kind: "won" } });
+    expect(historyEntry(tup(61, unit("deadEnd")))).toEqual({ turn: 61, event: { kind: "deadEnd" } });
+  });
+
   it("refuses an event it doesn't know", () => {
     expect(() => historyEntry(tup(1, unit("nonsense")))).toThrow(/History.Event/);
   });

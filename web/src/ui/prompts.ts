@@ -42,8 +42,8 @@ export type Ask =
 export interface Bridge {
   board(world: World): void;
   show(view: GameView): void;
-  // A line of the log's own; `bot`: the bot's action begins here (the line itself has no text).
-  log(line: string, bot?: boolean): void;
+  // The bot's action begins here (what it wrote in the history is marked in the log).
+  botActs(): void;
   ask<S extends AskSpec>(spec: S): Promise<Answer<S>>;
   over(ending: "won" | "deadEnd" | null): void;
   // Remembers how long the log is (before an action), and goes back to the last such point (undo).

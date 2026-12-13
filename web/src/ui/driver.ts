@@ -1,6 +1,6 @@
 // Plays the game for the UI: walks the protocol (engine/protocol.ts, mirroring Game.par) step by
-// step, asking the player through the bridge whenever the protocol needs an answer, and logging
-// what happens. Every branch here is a branch of the Par session type.
+// step, asking the player through the bridge whenever the protocol needs an answer. Every branch here is
+// a branch of the Par session type. (The log is not written here: it is the game's history in words.)
 import type { ParProgram } from "../engine/par";
 import {
   botSetUp,
@@ -28,14 +28,11 @@ import {
 import type { Position, Recipe } from "../engine/model";
 import type { Bridge } from "./prompts";
 import {
-  actionStr,
-  adviceStr,
   alchemyStr,
   artifactStr,
   dialectStr,
   inventoryOptStr,
   lostPageStr,
-  posStr,
   recipeStr,
   skillStr,
   swapStr,
@@ -45,7 +42,6 @@ import {
 export async function play(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
   const { world, setup } = await newGame(program, seed);
   ui.board(world);
-  ui.log(`New game, seed "${seed}".`);
   const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).");
   const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).");
   const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).");
@@ -54,7 +50,6 @@ export async function play(program: ParProgram, seed: string, ui: Bridge): Promi
 
 // A new game that the bot sets up.
 export async function watch(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
-  ui.log(`New game, seed "${seed}", set up by the bot.`);
   await playOn(botSetUp(program, seed), ui);
 }
 
@@ -94,9 +89,6 @@ export async function resume(program: ParProgram, state: SavedState, ui: Bridge)
   await playOn(load(program, state), ui);
 }
 
-// The log's own lines record every question with its answer (as the earlier version's did). What
-// happened in the game is in the log from the game's history (logText.ts), turn markers included, so
-// undo takes it away with the history.
 async function playOn(game: Game, ui: Bridge): Promise<void> {
   let recipes: Recipe[] = [];
   let autoCollect = true; // Main.Load starts with automatic collecting on
@@ -107,12 +99,10 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     recipes = view.recipes;
     ui.show(view);
     if (s.kind !== "turn") {
-      ui.log(s.kind === "won" ? `🐉 Kaspen is cured! You won in ${view.turn} turns.` : "☠️ A dead end: there is nowhere left to go.");
       ui.over(s.kind);
       await ui.ask({ kind: "ending", text: "The game is over. You can still undo the last move." });
       ui.over(null);
       ui.rewind();
-      ui.log("↩ Undone.");
       game = s.ending.undo();
       saved = false;
       continue;
@@ -137,7 +127,6 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     if (answer.kind === "hint") {
       const [advice, rest] = await s.turn.hint();
       ui.hint(advice);
-      ui.log(`💡 The bot would ${adviceStr(advice)}.`);
       game = rest;
       continue;
     }
@@ -145,7 +134,6 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     saved = false;
     if (answer.kind === "undo") {
       ui.rewind();
-      ui.log("↩ Undone.");
       game = s.turn.undo();
       continue;
     }
@@ -156,13 +144,11 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     }
     if (answer.kind === "bot") {
       ui.checkpoint();
-      ui.log("", true);
+      ui.botActs();
       game = s.turn.bot();
       continue;
     }
     ui.checkpoint();
-    // (A move says where it went in the history, so it needs no line of its own.)
-    if (answer.action.kind !== "move") ui.log(`▶ ${actionStr(answer.action)}`);
     const [, outcome] = await (await openPick(s.turn.act())).take(answer.action);
     game = await outcomeOf(ui, outcome, recipes);
   }
@@ -171,13 +157,11 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
 async function pickPosition<K>(ui: Bridge, pick: Pick<Position, K>, text: string): Promise<K> {
   const open = await openPick(pick);
   const p = await ui.ask({ kind: "positions", text, positions: open.options });
-  ui.log(`❓ ${text} ➜ ${posStr(p)}`);
   return (await open.take(p))[1];
 }
 
 async function buttons(ui: Bridge, text: string, options: string[]): Promise<number> {
   const i = await ui.ask({ kind: "buttons", text, options });
-  ui.log(`❓ ${text} ➜ ${options[i] ?? i}`);
   return i;
 }
 

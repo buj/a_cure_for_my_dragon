@@ -83,7 +83,7 @@ await expectText(page, "Turn 2: click a hex");
 check((await status(page)) === before, "the replay ends where the game was");
 check((await page.evaluate(() => document.querySelectorAll(".villagePage").length)) === village, "with the page the village had");
 const log = await page.getByTestId("prompt-panel").innerText();
-check(log.includes("Moved to (-4, 1).") && log.includes("▶ visit the village at (-2, 0)"), "and its log");
+check(log.includes("Moved to (-4, 1).") && log.includes("has the page"), "and its log");
 
 // Playing goes on.
 // (A move to the first hex the board offers.)
