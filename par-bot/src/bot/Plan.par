@@ -7,16 +7,24 @@
 // How it plays, roughly as a person would:
 // - Interactions next to it don't take a turn, so it does every useful one before moving: collect,
 //   sell spare goods, buy wanted pages, translate, learn, swap pages, see Marlon.
-// - Then it heads for the best goal: its weight per turn of travel to a free hex next to it (found by
-//   a search over the board, `Distances`). In rough order of weight: home when all potions are made;
-//   Marlon when he can do something worthwhile; a sage with pages to translate or a skill to learn;
-//   a cave (rubies, and the backpack); the merchant; a market; a wanted page; goods.
-// - Every visit uses up a free hex next to what it visits, and those run out (next to Marlon and the
-//   markets most of all), so trips need to be worth it, and moves avoid ending next to Marlon, a
-//   market or a cave on the way elsewhere. Moves also keep a way onwards (the dead-end rule).
+// - Then it heads for the best goal: its weight per turn of travel to a free hex next to it. Travel
+//   is counted in real moves (`MovesOf`: a move can pass visited hexes but must end on a free one;
+//   portals count with the Portal Stone). In rough order of weight: home when all potions are made;
+//   Marlon; a sage with pages to translate or a skill to learn; a cave (rubies, and the backpack);
+//   the merchant; a market; a wanted page; goods.
+// - Every visit uses up a free hex next to what it visits, and those run out. So:
+//   - Marlon's six are kept for him: routes never stop next to him on the way elsewhere, and a trip
+//     to him must do its share of the services still needed, given the hexes left (`MarlonWeight`).
+//   - Moves keep room around them (`Room`), and keep Marlon and home reachable (`Lifelines`): the
+//     visited hexes can split the board into parts that moves can't cross. A trip is checked on the
+//     board as it will be after it, so a trip into a corner counts its way back out (`AfterTrip`).
+//   - Moves avoid ending next to a market or a cave on the way elsewhere, and it builds a new goods
+//     site when the near ones have no hexes left.
 // - Skills: Hefty Pockets first (Marlon's third recipe costs 3 rubies, more than two pockets hold),
-//   then Spelunking (caves are the best source of rubies), Negotiation (the merchant swaps pages into
-//   the dialects the recipes need) and Swift Boots.
+//   then Spelunking (caves are the best source of rubies), then Woodland Explorer (three of the eight
+//   villages stand in forest, and without them only ten of the sixteen pages can be had), Negotiation
+//   (the merchant swaps pages into the dialects the recipes need) and Swift Boots. A sage teaches only
+//   after a translation, so it buys a spare page to learn with.
 // - Golden Die: reroll when the result is worse than the average of what the roll could give.
 export module Plan
 

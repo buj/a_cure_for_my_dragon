@@ -402,19 +402,23 @@ stays hidden.
 - **Fair:** it plans with `Plan.Known(view)`, the view with a fixed random generator, so it never sees
   upcoming dice.
 - **Strategy** (`Plan.par`, heuristic): interactions next to it first (they take no turn), then the
-  goal with the best weight per turn of travel, with travel times from a search of the board in a
+  goal with the best weight per turn of travel, with travel counted in real moves (a move must end
+  on a free hex; portals with the Portal Stone) over a move graph built once per decision with a
   native `BoxMap`. Plans for markets, the merchant and sages by trying offers on a copy of the state;
-  Marlon's services one at a time; Golden Die rerolls when a result is below average. It keeps two
-  rubies until it has Hefty Pockets and Spelunking, avoids using up the free hexes next to Marlon,
-  the markets and the caves, and looks two moves ahead to stay out of dead ends.
+  Marlon's services one at a time; Golden Die rerolls when a result is below average. Every visit
+  uses up a free hex next to what it visits, so it keeps Marlon's six for visits to him and makes
+  each count, keeps room around its moves, and keeps Marlon and home reachable (checking a trip on
+  the board as it will be after it). Skills: Hefty Pockets, Spelunking, Woodland Explorer (three
+  villages stand in forest), Negotiation, Swift Boots.
 - **In the browser:** `Assist` is a session transformer over the undoable game that adds `.bot`
   (play one action, and report what happened) and `.hint` (the action and where it's heading).
   `par-app/` holds `Main`, which the browser plays; the UI has Hint, play-one-action, autoplay, and
   a game set up by the bot.
-- **Headless:** `par run bot/Runs` plays seeds and reports how each ended and how far the recipes got.
-- **Strength:** not yet a winner: no wins over 20 seeds. Games end in a dead end after about 133
-  turns, typically with one recipe made. Next: plan routes that serve several goals per trip, and
-  budget rubies ahead (see `par-bot/README.md`).
+- **Headless:** `par run bot/Runs` plays seeds and reports how each ended, how far the recipes got,
+  and the pages left; `bot/Runs.Batch0` to `Batch7` play seeds 0 to 39 five at a time.
+- **Strength:** wins 8 of seeds 0 to 39 (the first version won none), in 115 turns on average; the
+  others end in a dead end, half of them with two recipes made. Next: routes that serve several
+  goals per trip (see `par-bot/README.md`).
 - **Compiler memory:** at the pinned Par revision, every compiled package keeps a copy of all earlier
   ones, so memory grows with the square of the program (the game with the bot didn't fit in 15 GB).
   `tools/par/compile-memory.patch` drops the copy once a package is compiled: 8.7 GB → 0.3 GB for

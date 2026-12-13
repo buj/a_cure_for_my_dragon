@@ -60,6 +60,31 @@ def TestLearnsHeftyPockets: [Test] ! = [test] do {
   test.check("visits the sage", action == .sage((0, 3)!, .withChimney!)!)
 } in !
 
+def TestLearnsWoodlandExplorer: [Test] ! = [test] do {
+  // At the sage who teaches Woodland Explorer, with Hefty Pockets and Spelunking learned already, a
+  // raw page and two rubies. (Three villages stand in forest, out of reach without it.)
+  let state = Standing((5, 12)!, Inventory.RawPages(.bird!, 1))
+  let f = State.Fields(state)
+  let state = f.setCharacter(Character.WithSkill(Character.WithSkill(f.character, .heftyPockets!), .spelunking!)).state
+  test.check("translates the page and learns Woodland Explorer",
+    Plan.SagePlan(state, .smoothRoof!) == *((.bird!, .some .woodlandExplorer!)!))
+} in !
+
+def TestSavesMarlonForBiggerVisits: [Test] ! = [test] do {
+  // At the start, with two rubies: revealing one dialect isn't worth one of the six hexes next to
+  // Marlon, so the bot heads elsewhere.
+  let (_, _, reason)! = DecideIn(Base)
+  test.check("not for Marlon", reason != .marlon!)
+} in !
+
+def TestDoesntStopNextToMarlonOnTheWay: [Test] ! = [test] do {
+  // South of Marlon, heading north to the sage who teaches Hefty Pockets.
+  let (action, _, reason)! = DecideIn(Standing((1, 10)!, Inventory.RawPages(.bird!, 1)))
+  test.check("for the sage", reason == .sage!)
+  let target = if { action is .move p => p, else => (0, 8)! }
+  test.check("moves, not next to Marlon", not Types.AreAdjacent(target, (0, 8)!))
+} in !
+
 def TestSellsSpareGoods: [Test] ! = [test] do {
   // At a market with no rubies and spare goods.
   let state = State.Fields(Standing((-3, 7)!, Inventory.Goods(.honey!, 2))).setCharacter(
