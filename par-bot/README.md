@@ -25,12 +25,21 @@ Tests: `../par-tests/bot`.
 
 ## How well it plays
 
-Not well enough to win yet. Over seeds 0 to 19 (`bot/Runs`) it wins none: each game ends in a dead
-end, after 73 to 169 turns (133 on average), mostly with every recipe's dialect revealed and one
-recipe made or collecting its ingredients. It plays every part of the game, though: skills and
-artifacts, caves, the merchant, building, and Marlon's three services.
+It wins about one game in five: 8 of seeds 0 to 39 (`bot/Runs.Batch0` to `Batch7`, five seeds
+each, to run side by side), in 115 turns on average. The other games end in a dead end, mostly
+after 120 to 160 turns, half of them with two recipes made. (The first version won none. The
+numbers move by a couple of wins between versions that play about as well, so compare over all 40
+seeds.)
 
-What holds it back is that each visit uses up a free hex next to what it visits. Rubies come from
-the markets and the caves, which each have only six such hexes, and the board fills up until the
-dead-end rule ends the game. The bot plans one goal at a time, so it travels too much. A stronger
-bot would plan routes that combine several goals per trip, and plan its ruby budget ahead.
+What decides a game is that each visit uses up a free hex next to what it visits, and the moves on
+the way use up more. Marlon has six such hexes for the eight or so services a game needs from him,
+the markets six each, and the board fills up until the dead-end rule ends the game. So the bot
+keeps Marlon's hexes for visits to him and makes each visit count, keeps Marlon and home within
+reach, and learns Woodland Explorer for the pages of the three forest villages. Where it still
+loses:
+
+- It plans one goal at a time, so it travels more than it needs to; routes that serve several
+  goals per trip would save hexes and turns.
+- The hexes next to the markets and the goods sites run out late in the game, and then a recipe
+  can't be finished.
+- The four-page recipe is often the one left: it needs every page of its dialect, or the merchant.
