@@ -39,7 +39,8 @@ const marlonAsks = (service: string, which: string, recipe: number) => [
   ask(which, `recipe ${recipe}`),
 ];
 
-// What an event says in the log: the question it answers (if it answers one), and what came of it.
+// What an event says in the log: the question it answers (if it answers one), with the answer; and what
+// came of it, when that says more than the answer does.
 function eventLines(e: HistoryEvent): string[] {
   switch (e.kind) {
     case "start":
@@ -64,16 +65,16 @@ function eventLines(e: HistoryEvent): string[] {
       return [`Built a ${alchemyStr(e.resource)} building at ${posStr(e.pos)}.`];
     case "traded": {
       const trade = tradeStr({ cost: e.paid, gain: e.got });
-      return [ask("The market: what do you trade?", trade), `Traded ${trade}.`];
+      return [ask("The market: what do you trade?", trade)];
     }
     case "swapped": {
       const swap = swapStr([e.give, e.get]);
-      return [ask("The merchant: which pages do you swap?", swap), `Swapped: ${swap}.`];
+      return [ask("The merchant: which pages do you swap?", swap)];
     }
     case "translated":
-      return [ask("The sage: which page do you have translated (1💎)?", `a ${dialectStr(e.dialect)} page`), `Translated a ${dialectStr(e.dialect)} page.`];
+      return [ask("The sage: which page do you have translated (1💎)?", `a ${dialectStr(e.dialect)} page`)];
     case "learned":
-      return [ask("Learn a skill (1💎)?", skillStr(e.skill)), `Learned ${skillStr(e.skill)}.`];
+      return [ask("Learn a skill (1💎)?", skillStr(e.skill))];
     case "dialect":
       return [...marlonAsks("Reveal a recipe's dialect (rubies)", "Whose dialect?", e.recipe), `🎲 Recipe ${e.recipe} is written in ${dialectStr(e.dialect)}.`];
     case "ingredients":
@@ -102,7 +103,7 @@ function eventLines(e: HistoryEvent): string[] {
     case "leftCave":
       return [ask("Leave the cave: where do you come out?", posStr(e.to))];
     case "portal":
-      return [ask("Where do you come out? (next to another portal)", posStr(e.to)), `You step through the portal and come out at ${posStr(e.to)}.`];
+      return [ask("Where do you come out? (next to another portal)", posStr(e.to))];
   }
 }
 

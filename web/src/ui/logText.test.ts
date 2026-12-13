@@ -101,6 +101,9 @@ describe("buildLog", () => {
     expect(log).toContain("❓ Learn a skill (1💎)? ➜ Swift Boots");
     expect(log).toContain("❓ Marlon: what have you come for? ➜ Reveal a recipe's dialect (rubies)");
     expect(log).toContain("❓ Whose dialect? ➜ recipe 1");
+    // The answer is in the question's line; it isn't said again.
+    expect(log.filter((line) => line.includes("🍯 → 🍄"))).toHaveLength(1);
+    expect(log.some((line) => line.startsWith("Traded") || line.startsWith("Translated") || line.startsWith("Learned"))).toBe(false);
   });
 
   it("writes the way chosen in a cave from what came next, before the rolls of what was found", () => {
