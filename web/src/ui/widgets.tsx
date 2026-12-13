@@ -9,7 +9,7 @@ import {
   type RecipeGenerator,
 } from "../engine/model";
 import { dialectRule, goodRule, rules, skillRule } from "./rules";
-import { alchemyStr, dialectStr, lostPageStr, progressBarStr, skillStr, unaryStr } from "./text";
+import { alchemyStr, dialectStr, lostPageStr, progressBarStr, skillIcon, skillStr, unaryStr } from "./text";
 
 function RecipeWidget(props: { idx: number; recipe: Recipe }) {
   const { idx, recipe } = props;
@@ -130,7 +130,10 @@ export function SkillsWidget(props: { skills: Skill[] }) {
       <h4 data-tip={rules.skills}>Skills</h4>
       {Object.values(Skill).map((s) => (
         <div key={s} data-tip={skillRule[s]}>
-          <span className={["skill"].concat(props.skills.includes(s) ? ["learned"] : []).join(" ")}>{skillStr(s)}</span>
+          <span className={["skill"].concat(props.skills.includes(s) ? ["learned"] : []).join(" ")}>
+            <img src={skillIcon(s)} style={{ height: "1.4em", verticalAlign: "middle", marginRight: "0.3em" }} alt="" />
+            {skillStr(s)}
+          </span>
           {" "}
           <img src={sageImage(s)} style={{ height: "1.5em" }} alt={sageImage(s)} />
         </div>

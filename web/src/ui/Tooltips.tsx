@@ -33,11 +33,12 @@ const emoji: Record<string, string> = {
 };
 
 function richText(text: string): React.ReactNode[] {
-  return text.split(/(\{\w+(?::\w+)?\})/).map((part, i) => {
-    const m = /^\{(\w+)(?::(\w+))?\}$/.exec(part);
+  return text.split(/(\{\w+(?::[\w-]+)?\})/).map((part, i) => {
+    const m = /^\{(\w+)(?::([\w-]+))?\}$/.exec(part);
     if (!m) return part;
     const name = m[1]!;
     const kind = m[2];
+    if (name === "icon" && kind) return <img key={i} className="tooltipSage" src={`icons/${kind}.png`} alt="" />;
     if (name === "sage" && kind && sageImage[kind]) {
       return <img key={i} className="tooltipSage" src={sageImage[kind]} alt="sage" />;
     }

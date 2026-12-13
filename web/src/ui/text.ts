@@ -59,6 +59,18 @@ export function skillStr(s: Skill): string {
   }[s];
 }
 
+// The skill's symbol from the game sheet.
+export function skillIcon(s: Skill): string {
+  return `icons/skill-${{
+    HeftyPockets: "hefty",
+    Negotiation: "negotiation",
+    WoodlandExplorer: "woodland",
+    SwiftBoots: "swift",
+    Spelunking: "spelunking",
+    Mountaineering: "mountaineering",
+  }[s]}.png`;
+}
+
 export function artifactStr(a: Artifact): string {
   return { LeatherBackpack: "Leather Backpack", PortalStone: "Portal Stone", GoldenDie: "Golden Die" }[a];
 }
