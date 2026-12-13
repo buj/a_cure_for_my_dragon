@@ -141,26 +141,26 @@ const sageSkills: Record<SageId, { icon: string; skills: [Skill, Skill] }> = {
 };
 
 export const sageMapRule = (id: SageId) =>
-  `{sage:${sageSkills[id].icon}} Sage: ${sageSkills[id].skills.map(withIcon).join(", ")}`;
+  `{sage:${sageSkills[id].icon}} This sage can teach you ${withIcon(sageSkills[id].skills[0])} and ${withIcon(sageSkills[id].skills[1])}.`;
 
 export const mapRules = {
-  market: "{icon:loc-market} Market: goods for goods, 2 goods for 1 ruby, 1 ruby for 2 goods.",
-  merchant: `{icon:loc-merchant} Merchant: swap a page for one of another dialect. Needs ${withIcon(Skill.Negotiation)}.`,
-  portal: "{icon:loc-portal} Portal: travel to another portal. Needs the {icon:artifact-portal-stone} Portal Stone.",
-  cave: `{icon:loc-cave} Cave: a visit costs 4 turns. Needs ${withIcon(Skill.Spelunking)}.`,
-  marlon: "{icon:loc-marlon} Marlon: reveals the recipes' dialects and ingredients, and brews the potions.",
-  village: "{icon:loc-village} Village: 2 lost pages for sale, for 1 good and then 2 goods.",
-  villagePage: "Lost page for sale: its dialect and its price. The second is revealed once the first is bought.",
-  forest: `{icon:loc-forest} Forest: needs ${withIcon(Skill.WoodlandExplorer)}. Mushroom farms are built here.`,
-  mountain: `{icon:loc-mountains} Mountain: needs ${withIcon(Skill.Mountaineering)}. Beehives are built here.`,
-  lake: "{icon:loc-lake} Lake: can't be entered or crossed. Lily ponds are built here.",
-  start: "{icon:loc-start} Starting point: come back here with all three potions.",
-  production: "Production building: interact with it to get its goods for free.",
+  market: "{icon:loc-market} At a market you can exchange any good for another, 2 goods for 1 ruby, or 1 ruby for 2 goods.",
+  merchant: `{icon:loc-merchant} A merchant will swap one of your pages for a page of another dialect, once you have learned ${withIcon(Skill.Negotiation)}.`,
+  portal: "{icon:loc-portal} A portal takes you to another portal, once you have found the {icon:artifact-portal-stone} Portal Stone.",
+  cave: `{icon:loc-cave} A cave visit costs 4 turns, and you can enter once you have learned ${withIcon(Skill.Spelunking)}.`,
+  marlon: "{icon:loc-marlon} Marlon reveals the recipes' dialects and ingredients, and brews the potions.",
+  village: "{icon:loc-village} A village sells 2 lost pages: the first for 1 good, the second for 2 goods.",
+  villagePage: "This lost page shows its dialect and its price; the second page is revealed once the first is bought.",
+  forest: `{icon:loc-forest} You can enter forests once you have learned ${withIcon(Skill.WoodlandExplorer)}, and mushroom farms are built here.`,
+  mountain: `{icon:loc-mountains} You can cross mountains once you have learned ${withIcon(Skill.Mountaineering)}, and beehives are built here.`,
+  lake: "{icon:loc-lake} Lakes can never be entered or crossed, and lily ponds are built here.",
+  start: "{icon:loc-start} This is your starting point: come back here with all three potions to win.",
+  production: "This production building gives you its goods for free whenever you interact with it.",
   wizard: "You are here.",
-  visited: (turn: number) => `Visited on turn ${turn}: you can't stop or build here, but you may pass over it.`,
+  visited: (turn: number) => `You visited this hex on turn ${turn}, so you can't stop or build here, but you may pass over it.`,
   artifact: {
-    [Artifact.LeatherBackpack]: "{icon:artifact-backpack} Leather Backpack: storage capacity +1.",
-    [Artifact.PortalStone]: "{icon:artifact-portal-stone} Portal Stone: lets you use the portals.",
-    [Artifact.GoldenDie]: "{icon:artifact-golden-die} Golden Die: roll again once, and keep the second result.",
+    [Artifact.LeatherBackpack]: "{icon:artifact-backpack} The Leather Backpack increases your storage capacity by 1.",
+    [Artifact.PortalStone]: "{icon:artifact-portal-stone} The Portal Stone lets you travel between portals.",
+    [Artifact.GoldenDie]: "{icon:artifact-golden-die} The Golden Die lets you roll again once, and you must keep the second result.",
   } as Record<Artifact, string>,
 };
