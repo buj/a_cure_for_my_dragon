@@ -1,0 +1,111 @@
+module ReplayBotTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @rules/dragon/History
+  @rules/dragon/State
+  @game/dragon/Game
+  @game/dragon/Player
+  @game/dragon/Replay
+  @bot/bot/Bot
+  @bot/bot/Plan
+}
+
+// The game the bot has come to after `budget` actions.
+dec BotPlays : [Game.Game, Nat] State
+def BotPlays = [game, budget] Nat.Repeat(budget).begin.case {
+  .end! => do {
+    let (_) rest = game
+  } in rest.case {
+    .won! => Game.SandboxState("the bot won"),
+    .deadEnd! => Game.SandboxState("the bot lost"),
+    .turn turn => do {
+      let (state) game = turn.save
+      let ! = Player.Quit(game)
+    } in state,
+  },
+  .step more => do {
+    let (view) rest = game
+  } in rest.case {
+    .won! => Game.SandboxState("the bot won"),
+    .deadEnd! => Game.SandboxState("the bot lost"),
+    .turn turn => do {
+      let state = Plan.Known(view)
+      let (action, _, _)! = Plan.Decide(state, view.actions)
+      let game = Bot.Act(state, action, turn.act)
+    } in more.loop,
+  },
+}
+
+type Ended = either {
+  .done(State, Nat)!,
+  .diverged Nat,
+  .gaveUp!,
+}
+
+// Asks for the next unit until the replay ends; how it did, and with how many units.
+dec Drive : [Replay.Running] Ended
+def Drive = [game] do {
+  let steps: Nat = 0
+} in Nat.Repeat(1000).begin.case {
+  .end! => do {
+    let (_) rest = game
+  } in rest.case {
+    .done(_)! => .gaveUp!,
+    .diverged(_)! => .gaveUp!,
+    .more next => do {
+      let ! = next.quit
+    } in .gaveUp!,
+  },
+  .step more => do {
+    let (_) rest = game
+  } in rest.case {
+    .done(state)! => .done(state, steps)!,
+    .diverged(at)! => .diverged at,
+    .more next => do {
+      let game = next.next
+      let steps = steps + 1
+    } in more.loop,
+  },
+}
+
+dec Replays : [Test, Replay.Replay, State, Nat] !
+def Replays = [test, replay, played, from] replay.case {
+  .diverged(at)! => do {
+    test.check("the history makes sense", .false!)
+  } in !,
+  .running game => Drive(game).case {
+    .done(state, _)! => do {
+      test.check("the replay ends in the game's own state", state == played)
+    } in !,
+    .diverged at => do {
+      test.check("the replay holds together", .false!)
+    } in !,
+    .gaveUp! => do {
+      test.check("the replay ends", .false!)
+    } in !,
+  },
+}
+
+def TestReplayAGameTheBotPlayed: [Test] ! = [test] do {
+  let played = BotPlays(Bot.SetUp(Game.NewGame("replay a bot game")), 60)
+  let events = List.Length(State.Fields(played).history)
+  test.check("a long enough game", events > 40)
+  let ! = Replays(test, Replay.Start("replay a bot game", played, 0), played, 0)
+} in !
+
+def TestReplayFromTheMiddle: [Test] ! = [test] do {
+  let played = BotPlays(Bot.SetUp(Game.NewGame("replay a bot game")), 60)
+  let ! = Replays(test, Replay.Start("replay a bot game", played, 30), played, 30)
+} in !
+
+def TestReplayAGameWithEverything: [Test] ! = [test] do {
+  // The sandbox game has every skill and artifact, so the bot goes to caves, uses the Golden Die and so on.
+  let played = BotPlays(Game.Resume(Game.SandboxState("replay sandbox")), 60)
+  test.check("it used the Golden Die", List.Any(State.Fields(played).history, box [(_, e)!] e is .goldenDie _))
+  let ! = Replays(test, Replay.From(Game.SandboxState("replay sandbox"), played, 0), played, 0)
+} in !

@@ -1,0 +1,99 @@
+module ReplayTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @game/dragon/Game
+  @game/dragon/Player
+  @game/dragon/Replay
+  @rules/dragon/History
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/World
+}
+
+// Home at (-5, 0); beehive (0, 5), lily pond (-3, 2), mushroom farm (-8, 3); seed "replay".
+dec Base : State
+def Base = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (-3, 2)!, (-8, 3)!, Rng.FromSeed("replay"))
+
+// Plays one action on the plain game (the first offered that is `wanted`) with plain defaults, and gives
+// the state after it.
+dec Step : [State, box [Game.Action] Bool] State
+def Step = [state, wanted] let (_) rest = Game.Resume(state) in rest.case {
+  .won! => state,
+  .deadEnd! => state,
+  .turn turn => do {
+    let (_) outcome = Player.Choose(turn.act, wanted)
+    let (_) after = Player.Finish(outcome)
+  } in after.case {
+    .won! => state,
+    .deadEnd! => state,
+    .turn turn => do {
+      let (next) game = turn.save
+      let ! = Player.Quit(game)
+    } in next,
+  },
+}
+
+// A short game: a move, a visit to the village next to it (which rolls for a page), a move, and
+// whatever is collectable.
+dec Played : State
+def Played = do {
+  let state = Step(Base, box [a] a == .move (-3, 0)!)
+  let state = Step(state, box [a] a == .village (-2, 0)!)
+  let state = Step(state, box [a] a == .move (-4, 1)!)
+} in Step(state, box [a] a is .collect _)
+
+type Ended = either {
+  .done(State, Nat)!,
+  .diverged Nat,
+  .gaveUp!,
+}
+
+// Asks for the next unit until the replay ends; how it did, and with how many units.
+dec Drive : [Replay.Running] Ended
+def Drive = [game] do {
+  let steps: Nat = 0
+} in Nat.Repeat(300).begin.case {
+  .end! => do {
+    let (_) rest = game
+  } in rest.case {
+    .done(_)! => .gaveUp!,
+    .diverged(_)! => .gaveUp!,
+    .more next => do {
+      let ! = next.quit
+    } in .gaveUp!,
+  },
+  .step more => do {
+    let (_) rest = game
+  } in rest.case {
+    .done(state)! => .done(state, steps)!,
+    .diverged(at)! => .diverged at,
+    .more next => do {
+      let game = next.next
+      let steps = steps + 1
+    } in more.loop,
+  },
+}
+
+def TestReplayFromTheStart: [Test] ! = [test] do {
+  test.check("the game wrote a history, with a page in it", List.Any(State.Fields(Played).history, box [(_, e)!] e is .page _))
+  Replay.Start("replay", Played, 0).case {
+    .diverged(_)! => { test.check("a replay", .false!) }
+    .running game => {
+      Drive(game).case {
+        .done(state, steps)! => {
+          test.check("it ends in the state the history was taken from", state == Played)
+          test.check("a unit for each event after the setup", steps == List.Length(State.Fields(Played).history) - 4)
+        }
+        .diverged _ => { test.check("it holds together", .false!) }
+        .gaveUp! => { test.check("it ends", .false!) }
+      }
+    }
+  }
+} in !
