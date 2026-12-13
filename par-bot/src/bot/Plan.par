@@ -317,7 +317,7 @@ def RoomCap = 12
 // The hexes that must stay reachable: next to Marlon (while recipes are unfinished), and home.
 // Visited hexes can be passed but not stopped on, so the board can split into parts that moves can't
 // cross: a move into a part cut off from these loses the game.
-dec Lifelines : [State, Board] List<Types.Pos>
+dec Lifelines : [State, Board] List<List<Types.Pos>>
 def Lifelines = [state, board] do {
   let f = State.Fields(state)
   let home = World.Positions(f.world, box [(_, _, start)!] start == .chosen!)
@@ -325,12 +325,45 @@ def Lifelines = [state, board] do {
     Recipes.AllFinished(f.recipes) => .end!,
     else => List.FlatMap(Where(f.world, box [o] o == .some .marlon!), box [m] Stands(board, f.character, m)),
   }
-} in Util.Append(marlon, home)
+} in *(marlon, home)
 
-// Whether a move from `p` can still reach one of `targets` (any, if there are none).
-dec Reaches : [State, Board, Types.Pos, List<Types.Pos>] Bool
-def Reaches = [state, board, p, targets] if {
-  targets == .end! or List.Contains(targets, p) => .true!,
+// The board after a trip to `s` along a fastest route (`field`: turns from the bot): the hexes it
+// stops on are used up. (So a trip into a corner counts the hexes its way back out needs.)
+dec AfterTrip : [Board, Character, Field, Types.Pos] Board
+def AfterTrip = [board, character, field, s] do {
+  let p = s
+} in Nat.Repeat(60).begin.case {
+  .end! => board,
+  .step more => field.get(p).case {
+    .none! => board,
+    .some d => if {
+      d == 0 => board,
+      else => do {
+        let board = Visit(board, p)
+        let before = Nat.Max(0, d - 1)
+        let previous = List.Find(NextStops(board, character, p, .end!), box [q]
+          field.get(q) == .some before and not Reserved(board, q))
+      } in previous.case {
+        .none! => board,
+        .some q => do { let p = q } in more.loop,
+      },
+    },
+  },
+}
+
+dec Visit : [Board, Types.Pos] Board
+def Visit = [board, p] board.get(p).case {
+  .none! => board,
+  .some(terrain, _, start)! => board.put(p, (terrain, .some .visited 0, start)!),
+}
+
+// Whether moves from `p` can still reach a hex of each of `groups` (an empty group needs nothing).
+dec Reaches : [State, Board, Types.Pos, List<List<Types.Pos>>] Bool
+def Reaches = [state, board, p, groups] do {
+  let reached: box [BoxMap<Types.Pos, Nat>] Bool = box [seen]
+    List.All(groups, box [g] g == .end! or List.Any(g, box [t] seen.get(t) is .some _))
+} in if {
+  reached(BoxMap.New(type Types.Pos, type Nat).put(p, 0)) => .true!,
   else => do {
     let character = State.Fields(state).character
     let seen = BoxMap.New(type Types.Pos, type Nat).put(p, 0)
@@ -346,7 +379,7 @@ def Reaches = [state, board, p, targets] if {
           else => (seen, fresh)!,
         })
     } in if {
-      List.Any(targets, box [t] seen.get(t) is .some _) => .true!,
+      reached(seen) => .true!,
       fresh == .end! => .false!,
       else => do { let frontier = fresh } in more.loop,
     },
@@ -839,7 +872,9 @@ def Best = [state, actions] do {
   let lifelines = Lifelines(state, board)
   let open: box [Heading] Bool = box [(_, stands, _, local)!] if {
     local is .some _ => .true!,
-    else => List.Any(stands, box [s] Room(state, board, s) >= 4 and Reaches(state, board, s, lifelines)),
+    else => List.Any(stands, box [s] do {
+      let after = AfterTrip(board, character, here, s)
+    } in Room(state, after, s) >= 4 and Reaches(state, after, s, lifelines)),
   }
   let best: box [List<(Nat, Heading)!>] Option<Heading> = box [list]
     List.Find(List.SortBy(list, box [(score, _)!] 1000000 - score), box [(_, heading)!] open(heading))
@@ -855,8 +890,9 @@ def Best = [state, actions] do {
 // among those, the fewest steps, then not using up a free hex next to Marlon, a market or a cave on
 // the way elsewhere, and keeping room around. Each move must end on a free hex, so a crowded part of
 // the board can close in (the dead-end rule): among the fastest moves (else those a turn slower) it
-// takes one with plenty of room after it (`Room`), else some room, and from which Marlon and home
-// can still be reached (`Lifelines`); only when no such move gets closer does it take a slower one.
+// takes one with plenty of room after it (`Room`), else some room (a detour wastes hexes too), and
+// from which Marlon and home can still be reached (`Lifelines`); only when no such move gets closer
+// does it take a slower one.
 dec Toward : [State, List<Game.Action>, List<Types.Pos>] Option<Game.Action>
 def Toward = [state, actions, stands] do {
   let f = State.Fields(state)
@@ -881,8 +917,8 @@ def Toward = [state, actions, stands] do {
     turnsOf(q) <= fastest + slack and Room(state, board, q) >= enough and Reaches(state, board, q, lifelines))
   let move: Option<Types.Pos> = if {
     safe(RoomCap, 0) is .some q => .some q,
-    safe(RoomCap, 1) is .some q => .some q,
     safe(4, 0) is .some q => .some q,
+    safe(RoomCap, 1) is .some q => .some q,
     safe(4, 1) is .some q => .some q,
     safe(4, 1000) is .some q => .some q,
     safe(1, 1000) is .some q => .some q,
