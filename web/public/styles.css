@@ -119,3 +119,13 @@ body {
 .tooltip.touch {
   pointer-events: auto;
 }
+
+/* A sage's picture in a tooltip: on a light chip, as the drawings are dark lines. */
+.tooltipSage {
+  height: 1.6em;
+  vertical-align: middle;
+  margin: 0 0.1em;
+  padding: 0.1em 0.25em;
+  background: #f4ead5;
+  border-radius: 0.3em;
+}

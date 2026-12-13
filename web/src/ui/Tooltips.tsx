@@ -1,6 +1,8 @@
 // One tooltip for the whole page: any element with a `data-tip` attribute gets it, on mouse hover or
 // (on touch screens) on tap. Drawn with fixed positioning so that the scrolling side panels don't clip it.
 import React from "react";
+import { AlchemicalResource, Dialect } from "../engine/model";
+import { alchemyStr, dialectStr } from "./text";
 
 // How long the mouse has to rest on something before its tooltip shows, so that passing over things
 // while playing doesn't pop tooltips up. Once one is showing, moving to the next shows it quicker.
@@ -11,6 +13,37 @@ const NEXT_DELAY_MS = 150;
 // leaves room for; a text still too long for it scrolls inside it (on touch screens).
 const MARGIN = 10;
 const GAP = 6;
+
+// The icons a tooltip text can name as {name} or {name:kind}: the sages' own pictures, and the emoji
+// the rest of the UI uses for goods, rubies and dialects.
+const sageImage: Record<string, string> = {
+  chimney: "sageWithChimney.svg",
+  smooth: "sageSmooth.svg",
+  sharp: "sageSharp.svg",
+};
+const emoji: Record<string, string> = {
+  ruby: "💎",
+  honey: alchemyStr(AlchemicalResource.Honey),
+  waterlily: alchemyStr(AlchemicalResource.Waterlily),
+  mushroom: alchemyStr(AlchemicalResource.Mushroom),
+  dragonfly: dialectStr(Dialect.Dragonfly),
+  mouse: dialectStr(Dialect.Mouse),
+  fish: dialectStr(Dialect.Fish),
+  bird: dialectStr(Dialect.Bird),
+};
+
+function richText(text: string): React.ReactNode[] {
+  return text.split(/(\{\w+(?::\w+)?\})/).map((part, i) => {
+    const m = /^\{(\w+)(?::(\w+))?\}$/.exec(part);
+    if (!m) return part;
+    const name = m[1]!;
+    const kind = m[2];
+    if (name === "sage" && kind && sageImage[kind]) {
+      return <img key={i} className="tooltipSage" src={sageImage[kind]} alt="sage" />;
+    }
+    return emoji[name] ?? part;
+  });
+}
 
 type Tip = { text: string; rect: DOMRect; touch: boolean };
 
@@ -104,7 +137,7 @@ export default function Tooltips() {
       role="tooltip"
       style={{ left: box?.left ?? 0, top: box?.top ?? 0, visibility: box ? "visible" : "hidden" }}
     >
-      {tip.text}
+      {richText(tip.text)}
     </div>
   );
 }
