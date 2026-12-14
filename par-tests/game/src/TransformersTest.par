@@ -315,6 +315,7 @@ def TestTidyGiveIsCappedAndSkipsWhatIsNotGiven: [Test] ! = [test] do {
                   give.loop
                 }
                 .done(recipe) marlon => {
+                  let (_) marlon = marlon
                   test.check("three mushrooms given, the waterlily still wanted", recipe == .collecting (fish, 4, (0, 3, 1)!, (0, 3, 0)!)!)
                   let (view) game = marlon.leave
                   test.check("one mushroom left", Goods(view, .mushroom!) == 1)
@@ -358,6 +359,7 @@ def TestTidyGiveWithNothingToGiveAsksNothing: [Test] ! = [test] do {
                   give.loop
                 }
                 .done(_) marlon => {
+                  let (_) marlon = marlon
                   let (view) game = marlon.leave
                   test.check("the game logs that nothing was given", List.First(view.history) == .some (view.turn, .gave(0, (0, 0, 0)!)!)!)
                   let ! = Player.Quit((view) game)
@@ -450,6 +452,7 @@ def TestTidyMarlonKeepsTrackOfIngredientsRevealed: [Test] ! = [test] do {
               let (pair) rolls = Player.Keep(rolls)
               let (first) rolls = Player.Keep(rolls)
               let (second) marlon = Player.Keep(rolls)
+              let (_) marlon = marlon
               let (honey, mushroom, waterlily)! = Inventory.NoResources
               let (a, b)! = pair
               let required = Inventory.SetResource(Inventory.SetResource(Inventory.NoResources, a, first), b, second)
@@ -468,6 +471,7 @@ def TestTidyMarlonKeepsTrackOfIngredientsRevealed: [Test] ! = [test] do {
                       give.loop
                     }
                     .done(_) marlon => {
+                      let (_) marlon = marlon
                       let ! = Player.Quit(marlon.leave)
                     }
                   }
@@ -561,6 +565,7 @@ def TestTidyGiveInTwoRounds: [Test] ! = [test] do {
                   give.loop
                 }
                 .done(_) marlon => {
+                  let (_) marlon = marlon
                   Player.Select(marlon.give, box [i] i == 0).case {
                     .left marlon => {
                       test.check("still takes ingredients", .false!)
@@ -575,6 +580,7 @@ def TestTidyGiveInTwoRounds: [Test] ! = [test] do {
                           give.loop
                         }
                         .done(_) marlon => {
+                          let (_) marlon = marlon
                           let ! = Player.Quit(marlon.leave)
                         }
                       }

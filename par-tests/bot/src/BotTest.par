@@ -204,6 +204,7 @@ def TestBrowserGameCapsGivenIngredients: [Test] ! = [test] do {
                   give.loop
                 }
                 .done(_) marlon => {
+                  let (_) marlon = marlon
                   let ! = QuitAssisted(marlon.leave)
                 }
               }

@@ -394,14 +394,6 @@ def NeedOf = [recipe, resource] recipe.case {
   .dialect _ => 0,
 }
 
-dec Collected : [Recipes.Recipe, Types.Resource] Nat
-def Collected = [recipe, resource] recipe.case {
-  .collecting(_, _, _, collected)! => Inventory.GetResource(collected, resource),
-  .finished(_, _, required)! => Inventory.GetResource(required, resource),
-  .unknown _ => 0,
-  .dialect _ => 0,
-}
-
 // Whether something can be given to the recipe: it still needs a good the inventory has.
 dec Giveable : [Inventory.Inventory, Recipes.Recipe] Bool
 def Giveable = [inventory, recipe] List.Count(Types.Resources, box [r]
@@ -415,25 +407,6 @@ def Helps = [inventory, recipe] recipe.case {
   .collecting _ => Giveable(inventory, recipe),
   .finished _ => .false!,
 }
-
-// The recipe once its ingredients are revealed.
-dec Collect : [Recipes.Recipe, (Types.Resource, Types.Resource)!, Nat, Nat] Recipes.Recipe
-def Collect = [recipe, (first, second)!, firstAmount, secondAmount] if {
-  recipe is .dialect(dialect, pages)! => .collecting (
-    dialect,
-    pages,
-    Inventory.SetResource(Inventory.SetResource(Inventory.NoResources, first, firstAmount), second, secondAmount),
-    Inventory.NoResources,
-  )!,
-  else => recipe,
-}
-
-// The inventory after what a give moved from `before` to `after`.
-dec Spend : [Inventory.Inventory, Recipes.Recipe, Recipes.Recipe] Inventory.Inventory
-def Spend = [inventory, before, after] do {
-  let spent = List.ForEach(Inventory.Empty, Types.Resources, box [acc, r]
-    Inventory.Add(acc, Inventory.Goods(r, Nat.Max(0, Collected(after, r) - Collected(before, r)))))
-} in Inventory.Subtract(inventory, spent)->Util.OrElse(inventory)
 
 // The elements of a walk, as the game sends them; and of a menu.
 type MenuState<a, c, k> = iterative@menu choice {
@@ -551,42 +524,6 @@ def MenuWhere = [<a: data, c1, k1> inner, <c2, k2> outer, keep] chan result {
   }
 }
 
-// Like Relay.Reveal, and also hands back the result shown.
-dec Reveal : [<a: data, k1> Game.Reveal<a, k1>, <k2> dual Game.Reveal<a, k2>] (a) (k1) dual k2
-def Reveal = [<a: data, k1> inner, <k2> outer] chan result {
-  inner.case {
-    .offer inner => {
-      outer.offer
-      let (x1) inner = inner
-      outer(x1)
-      outer.case {
-        .keep => {
-          let inner = inner.keep
-          result(x1)
-          result(inner)
-          result <> outer
-        }
-        .reroll => {
-          let inner = inner.reroll
-          let (x2) inner = inner
-          outer(x2)
-          result(x2)
-          result(inner)
-          result <> outer
-        }
-      }
-    }
-    .shown inner => {
-      outer.shown
-      let (x3) inner = inner
-      outer(x3)
-      result(x3)
-      result(inner)
-      result <> outer
-    }
-  }
-}
-
 // The market: only the trades that gain something.
 dec Market : [<k1> Game.Market<k1>, <k2> dual Game.Market<k2>, Game.View, Notices] (k1) dual k2
 def Market = [<k1> inner, <k2> outer, view, notices] chan result {
@@ -605,9 +542,9 @@ def Market = [<k1> inner, <k2> outer, view, notices] chan result {
 }
 
 // Giving to a recipe: how many of each good, no more than it still needs. A good that can't be given
-// isn't asked about. Hands back the recipe after it.
-dec Give : [<k1> Game.Give<k1>, <k2> dual Game.Give<k2>, Recipes.Recipe] (Recipes.Recipe) (k1) dual k2
-def Give = [<k1> inner, <k2> outer, recipe] chan result {
+// isn't asked about. Hands back the view the game shows afterwards (also sent on).
+dec Give : [<k1> Game.Give<k1>, <k2> dual Game.Give<k2>, Recipes.Recipe, Notices] (Game.View) (k1) dual k2
+def Give = [<k1> inner, <k2> outer, recipe, notices] chan result {
   inner.begin@give
   inner.case {
     .amount inner => {
@@ -629,19 +566,19 @@ def Give = [<k1> inner, <k2> outer, recipe] chan result {
       outer.done
       let (after) inner = inner
       outer(after)
-      result(after)
+      let (view) inner = inner
+      outer(Tidied(view, notices))
+      result(view)
       result(inner)
       result <> outer
     }
   }
 }
 
-// Marlon, keeping track of the recipes and the goods through what he does, since the view is from the
-// start of the turn.
-dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>, Game.View] (k1) dual k2
-def Marlon = [<k1> inner, <k2> outer, view] chan result {
-  let recipes = view.recipes
-  let goods = Character.InventoryOf(view.character)
+// Marlon: giving is capped at what a recipe needs. The game shows the view after each service, which
+// tells what he has to work with.
+dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>, Game.View, Notices] (k1) dual k2
+def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
   outer.begin@marlon
   outer.case {
     .leave => {
@@ -654,6 +591,8 @@ def Marlon = [<k1> inner, <k2> outer, view] chan result {
       Relay.Menu(inner, outer).case {
         .chosen(inner) outer => {
           let (inner) outer = Relay.Reveal(inner, outer)
+          let (view) inner = inner
+          outer(Tidied(view, notices))
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -663,12 +602,13 @@ def Marlon = [<k1> inner, <k2> outer, view] chan result {
     }
     .revealIngredients => {
       let inner = inner.revealIngredients
-      MenuWhere(inner, outer, box [_] .true!).case {
-        .chosen(index) (inner) outer => {
-          let (pair) (inner) outer = Reveal(inner, outer)
-          let (first) (inner) outer = Reveal(inner, outer)
-          let (second) (inner) outer = Reveal(inner, outer)
-          let recipes = Util.ReplaceAt(recipes, index, Collect(Util.At(recipes, index, .unknown (0, 0)!), pair, first, second))
+      Relay.Menu(inner, outer).case {
+        .chosen(inner) outer => {
+          let (inner) outer = Relay.Reveal(inner, outer)
+          let (inner) outer = Relay.Reveal(inner, outer)
+          let (inner) outer = Relay.Reveal(inner, outer)
+          let (view) inner = inner
+          outer(Tidied(view, notices))
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -680,10 +620,7 @@ def Marlon = [<k1> inner, <k2> outer, view] chan result {
       let inner = inner.give
       MenuWhere(inner, outer, box [_] .true!).case {
         .chosen(index) (inner) outer => {
-          let before = Util.At(recipes, index, .unknown (0, 0)!)
-          let (after) (inner) outer = Give(inner, outer, before)
-          let recipes = Util.ReplaceAt(recipes, index, after)
-          let goods = Spend(goods, before, after)
+          let (view) (inner) outer = Give(inner, outer, Util.At(view.recipes, index, .unknown (0, 0)!), notices)
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -706,7 +643,7 @@ def Outcome = [<k1> inner, <k2> outer, view, notices] chan result {
     }
     .marlon inner => {
       outer.marlon
-      let (inner) outer = Marlon(inner, outer, view)
+      let (inner) outer = Marlon(inner, outer, view, notices)
       result(inner)
       result <> outer
     }
