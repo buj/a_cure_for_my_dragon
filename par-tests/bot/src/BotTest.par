@@ -20,6 +20,7 @@ import {
   @bot/bot/Assist
   @bot/bot/Bot
   @bot/bot/Plan
+  @app/dragon/Main
 }
 
 // The bot's decisions in set-up situations, and whole games played by it.
@@ -49,6 +50,19 @@ def TestSetUpChoicesAreWhatTheBotPlays: [Test] ! = [test] do {
   let (view) game = Bot.SetUp(Game.NewGame("bot choices"))
   test.check("the game starts where the choices say", view.pos == picks.start)
   let ! = Player.Quit((view) game)
+} in !
+
+def TestRandomSetUpIsFromTheSeed: [Test] ! = [test] do {
+  let a = Main.RandomSetUp("random one")
+  let b = Main.RandomSetUp("random one")
+  let world = World.Default
+  test.check("the same seed gives the same setup", (a.start, a.beehive, a.lilyPond, a.mushroomFarm)! == (b.start, b.beehive, b.lilyPond, b.mushroomFarm)!)
+  test.check("it starts at a banner", List.Contains(Rules.StartCandidates(world), a.start))
+  test.check("the beehive is on a mountain", List.Contains(Rules.BuildingSites(world, .honey!), a.beehive))
+  test.check("the lily pond is on a lake", List.Contains(Rules.BuildingSites(world, .waterlily!), a.lilyPond))
+  test.check("the mushroom farm is in a forest", List.Contains(Rules.BuildingSites(world, .mushroom!), a.mushroomFarm))
+  let starts = List.Map(*("a", "b", "c", "d", "e", "f", "g", "h"), box [seed] Main.RandomSetUp(seed).start)
+  test.check("other seeds give other setups", List.Length(List.Dedup(starts)) > 1)
 } in !
 
 def TestRevealsADialectAtMarlon: [Test] ! = [test] do {

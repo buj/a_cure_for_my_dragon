@@ -2,6 +2,7 @@
 name = "dragon-bot-tests"
 
 [dependencies]
+app = "../../par-app"
 bot = "../../par-bot"
 game = "../../par"
 rules = "../../par-rules"

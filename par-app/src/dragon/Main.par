@@ -5,8 +5,13 @@ export module Main
 import {
   @core/Bool
   @core/Nat
+  @core/List
   @core/String
+  @rules/dragon/Rng
+  @rules/dragon/Rules
   @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
   @rules/dragon/World
   @game/dragon/Game
   @game/dragon/Replay
@@ -24,6 +29,10 @@ export {
   // What the bot picks in the setup: the starting hex, then the hexes of the beehive, the lily pond and
   // the mushroom farm. (The bot's choices don't depend on the seed; the UI plays them one at a time.)
   dec BotSetUp : [String] Bot.SetUpPicks
+
+  // A random setup, from the seed (the same seed gives the same setup): the starting hex, then the hexes
+  // of the beehive, the lily pond and the mushroom farm, each drawn from the hexes the game offers.
+  dec RandomSetUp : [String] Bot.SetUpPicks
 
   // Continues a saved game (a state from `.save`).
   dec Load : [State] Play
@@ -52,6 +61,27 @@ def NewGame = [seed] chan player {
 }
 
 def BotSetUp = [_] Bot.SetUpChoices(World.Default)
+
+def RandomSetUp = [seed] do {
+  let world = World.Default
+  // (Its own stream, apart from the one the game itself draws its dice from.)
+  let rng = Rng.FromSeed(String.Concat(*("random setup ", seed)))
+  let (start) rng = Draw(Rules.StartCandidates(world), rng)
+  let (beehive) rng = Draw(Rules.BuildingSites(world, .honey!), rng)
+  let (lilyPond) rng = Draw(Rules.BuildingSites(world, .waterlily!), rng)
+  let (mushroomFarm) rng = Draw(Rules.BuildingSites(world, .mushroom!), rng)
+} in box case {
+  .start => start,
+  .beehive => beehive,
+  .lilyPond => lilyPond,
+  .mushroomFarm => mushroomFarm,
+}
+
+// One of the options, drawn at random.
+dec Draw : [List<Types.Pos>, Rng.Rng] (Types.Pos) Rng.Rng
+def Draw = [options, rng] do {
+  let (i) rng = Rng.Below(rng, List.Length(options))
+} in (Util.At(options, i, (0, 0)!)) rng
 
 def Load = [state] Assist.Assist(Transformers.Undoable(state, .true!))
 

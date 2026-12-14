@@ -13,7 +13,8 @@ import { SAVE_KEY, type Save } from "./save";
 
 // What starts a game: a new value starts a new game.
 export type Start =
-  | { kind: "new"; seed: string; n: number }
+  // `random`: the setup is drawn from the seed instead of being played.
+  | { kind: "new"; seed: string; random: boolean; n: number }
   | { kind: "load"; save: Save; n: number }
   // A game that is played again from event `from` (see `replay` in driver.ts), then carried on: `save` is
   // the game as it is, to come back to.
@@ -131,7 +132,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         ? resume(program, start.save.state, bridge)
         : start.kind === "replay"
           ? replay(program, start.seed, start.save.state, start.from, start.snapshot, bridge)
-          : play(program, start.seed, bridge);
+          : play(program, start.seed, start.random, bridge);
     run.catch((e: unknown) => {
       console.error(e);
       update((u) => ({ ...u, error: String(e) }));

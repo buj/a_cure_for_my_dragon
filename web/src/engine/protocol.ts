@@ -146,6 +146,11 @@ export async function startReplay(
   return { kind: "running", running: started.rest };
 }
 
+// A random setup from the seed (the same seed gives the same one): the same four positions.
+export function randomSetUp(program: ParProgram, seed: string) {
+  return G.RandomSetUp(program, seed).read();
+}
+
 // What the bot would pick in the setup: the starting hex, then the hexes of the beehive, the lily pond and
 // the mushroom farm.
 export function botSetUp(program: ParProgram, seed: string) {

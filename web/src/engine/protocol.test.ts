@@ -10,6 +10,7 @@ import {
   newGame,
   openMenu,
   openPick,
+  randomSetUp,
   readView,
   sandbox,
   step,
@@ -37,6 +38,16 @@ beforeAll(() => {
 const at = (x: number, y: number) => (p: Position) => Position.equal(p, { x, y });
 
 describe("a scripted session", () => {
+  it("draws a random setup from the seed", async () => {
+    const a = await randomSetUp(program, "random seed");
+    expect(await randomSetUp(program, "random seed")).toEqual(a);
+    const { setup } = await newGame(program, "random seed");
+    const home = await openPick(setup);
+    expect(home.options.some((p) => Position.equal(p, a.start))).toBe(true);
+    const starts = await Promise.all(["a", "b", "c", "d", "e", "f", "g", "h"].map(async (s) => (await randomSetUp(program, s)).start));
+    expect(new Set(starts.map((p) => `${p.x},${p.y}`)).size).toBeGreaterThan(1);
+  });
+
   it("takes the bot's setup choices, one step at a time", async () => {
     const picks = await botSetUp(program, "any seed");
     const { setup } = await newGame(program, "any seed");

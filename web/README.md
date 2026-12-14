@@ -34,7 +34,8 @@ A Vite + React app that runs the Par game (`../par-app`: the game in `../par` an
     changed) says so, and the game carries on from where it was;
   - the bot (from `../par-bot`, also in Par): 💡 Hint shows what it would do (on the board and in the
     log), 🤖 plays one action for you, "let the bot play" lets it play on its own. In the setup, 🤖 picks the next
-    hex (the starting hex, then the three buildings) and "let the bot play" goes on to set up and play. What it plays can be undone like anything else.
+    hex (the starting hex, then the three buildings) and "let the bot play" goes on to set up and play. What it plays can be undone like anything else. With "random start" ticked, a new game's setup (the
+    start and the three buildings) is drawn from the seed instead of being played (`Main.RandomSetUp`).
 
 There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game.
 

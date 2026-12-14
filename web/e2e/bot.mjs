@@ -68,6 +68,19 @@ await page.getByText("Undo (ctrl + z)").click();
 await page.waitForFunction((n) => Number(document.querySelector("[data-testid=status]").textContent.split(" ")[1]) < n, at);
 check((await turn()) < at, "the bot's action can be undone");
 
+// A random start: no setup to play, and the same seed gives the same game.
+const startRandom = async () => {
+  await openMenu();
+  await page.locator("#seedInput").fill("random e2e");
+  await page.locator("#randomStart").check();
+  await page.getByRole("button", { name: "Start game" }).click();
+  await page.getByTestId("status").getByText('turn 0 · seed "random e2e"', { exact: true }).waitFor();
+  return page.getByTestId("board").innerHTML().catch(() => page.content());
+};
+const first = await startRandom();
+check(!(await logText()).includes("Choose your starting point"), "a random start needs no setup");
+check((await startRandom()) === first, "the same seed gives the same random start");
+
 await page.screenshot({ path: process.env.SHOT ?? "e2e-bot.png" });
 check(errors.length === 0, `no console errors ${errors.join("; ")}`);
 await browser.close();

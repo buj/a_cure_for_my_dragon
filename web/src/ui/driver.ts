@@ -8,6 +8,7 @@ import {
   newGame,
   openMenu,
   openPick,
+  randomSetUp,
   readView,
   startReplay,
   step,
@@ -39,9 +40,19 @@ import {
   tradeStr,
 } from "./text";
 
-export async function play(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
+// With `random`, the setup is not asked of the player: it is the random one from the seed.
+export async function play(program: ParProgram, seed: string, random: boolean, ui: Bridge): Promise<void> {
   const { world, setup } = await newGame(program, seed);
   ui.board(world);
+  if (random) {
+    const picks = await randomSetUp(program, seed);
+    const [, beehive] = await (await openPick(setup)).take(picks.start);
+    const [, lilyPond] = await (await openPick(beehive)).take(picks.beehive);
+    const [, farm] = await (await openPick(lilyPond)).take(picks.lilyPond);
+    const [, game] = await (await openPick(farm)).take(picks.mushroomFarm);
+    await playOn(game, ui);
+    return;
+  }
   // What the bot picks at each step of the setup: the bot's action (and letting it play) takes it.
   const bot = await botSetUp(program, seed);
   const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).", bot.start);

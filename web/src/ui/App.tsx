@@ -26,6 +26,8 @@ export default function App() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
   const [seedInput, setSeedInput] = React.useState(randomSeed);
+  // Whether a new game's setup (the start and the three buildings) is drawn from the seed.
+  const [randomStart, setRandomStart] = React.useState(false);
   React.useEffect(() => {
     loadProgram(pvmUrl).then(
       (p) => {
@@ -47,10 +49,10 @@ export default function App() {
   const [menuOpen, setMenuOpen] = React.useState(false);
   // The seed of the game being played, shown in the status (unknown for games saved before it was kept).
   const [gameSeed, setGameSeed] = React.useState<string | undefined>(undefined);
-  const begin = (seed: string) => {
+  const begin = (seed: string, random: boolean) => {
     setGameSeed(seed);
     setMenuOpen(false);
-    setStart((s) => ({ kind: "new", seed, n: (s?.n ?? 0) + 1 }));
+    setStart((s) => ({ kind: "new", seed, random, n: (s?.n ?? 0) + 1 }));
   };
   // Whether the rules tooltips show (a setting in the menu, kept between visits).
   const [tooltips, setTooltips] = React.useState(() => localStorage.getItem(TOOLTIPS_KEY) !== "off");
@@ -112,9 +114,13 @@ export default function App() {
           <div className="menu" data-testid="menu" hidden={!menuOpen}>
             <div>
               <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
-              <button disabled={program === null} onClick={() => begin(seedInput)}>
+              <button disabled={program === null} onClick={() => begin(seedInput, randomStart)}>
                 Start game
               </button>
+            </div>
+            <div>
+              <input id="randomStart" type="checkbox" checked={randomStart} onChange={(e) => setRandomStart(e.target.checked)} />
+              <label htmlFor="randomStart">random start</label>
             </div>
             <div>
               <input

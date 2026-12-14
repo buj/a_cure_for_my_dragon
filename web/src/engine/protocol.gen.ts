@@ -40,6 +40,14 @@ export function BotSetUp(program: ParProgram, value: string): SetUpPicks {
   return SetUpPicks$({  })(h);
 }
 
+// A random setup, from the seed (the same seed gives the same setup): the starting hex, then the hexes
+// of the beehive, the lily pond and the mushroom farm, each drawn from the hexes the game offers.
+export function RandomSetUp(program: ParProgram, value: string): SetUpPicks {
+  const h = program.start("dragon/Main.RandomSetUp");
+  h.send().provideData(D.encodeString(value));
+  return SetUpPicks$({  })(h);
+}
+
 // Continues a saved game (a state from `.save`).
 export function Load(program: ParProgram, value: D.Raw): Play {
   const h = program.start("dragon/Main.Load");
