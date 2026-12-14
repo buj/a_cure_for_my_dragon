@@ -1469,7 +1469,7 @@ checksum = "87951d615e539b79093477ecd12fd25e8870d41a7f842dfb76bbda747f971117"
 [[package]]
 name = "par-builtin"
 version = "0.1.0"
-source = "git+https://github.com/par-team/par-lang?rev=78f58f8627b3f390e1250759d1bfc1fc52a5acea#78f58f8627b3f390e1250759d1bfc1fc52a5acea"
+source = "git+https://github.com/buj/par-lang?rev=9af961736d6090ae3ca9ebe6635d459aecd86125#9af961736d6090ae3ca9ebe6635d459aecd86125"
 dependencies = [
  "arcstr",
  "bytes",
@@ -1502,7 +1502,7 @@ dependencies = [
 [[package]]
 name = "par-core"
 version = "0.1.0"
-source = "git+https://github.com/par-team/par-lang?rev=78f58f8627b3f390e1250759d1bfc1fc52a5acea#78f58f8627b3f390e1250759d1bfc1fc52a5acea"
+source = "git+https://github.com/buj/par-lang?rev=9af961736d6090ae3ca9ebe6635d459aecd86125#9af961736d6090ae3ca9ebe6635d459aecd86125"
 dependencies = [
  "arcstr",
  "bytes",
@@ -1523,7 +1523,7 @@ dependencies = [
 [[package]]
 name = "par-runtime"
 version = "0.1.0"
-source = "git+https://github.com/par-team/par-lang?rev=78f58f8627b3f390e1250759d1bfc1fc52a5acea#78f58f8627b3f390e1250759d1bfc1fc52a5acea"
+source = "git+https://github.com/buj/par-lang?rev=9af961736d6090ae3ca9ebe6635d459aecd86125#9af961736d6090ae3ca9ebe6635d459aecd86125"
 dependencies = [
  "arcstr",
  "bytes",

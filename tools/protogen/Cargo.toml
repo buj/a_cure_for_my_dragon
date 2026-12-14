@@ -6,5 +6,5 @@ description = "Generates the session-protocol boilerplate from the Par game's ty
 
 # Must be the same Par rev as ../../host/Cargo.toml and the `par` CLI.
 [dependencies]
-par-core = { git = "https://github.com/par-team/par-lang", rev = "78f58f8627b3f390e1250759d1bfc1fc52a5acea" }
-par-builtin = { git = "https://github.com/par-team/par-lang", rev = "78f58f8627b3f390e1250759d1bfc1fc52a5acea" }
+par-core = { git = "https://github.com/buj/par-lang", rev = "9af961736d6090ae3ca9ebe6635d459aecd86125" }
+par-builtin = { git = "https://github.com/buj/par-lang", rev = "9af961736d6090ae3ca9ebe6635d459aecd86125" }

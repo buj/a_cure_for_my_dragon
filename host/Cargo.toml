@@ -9,8 +9,8 @@ crate-type = ["cdylib", "rlib"]
 
 # Par is pre-1.0: the `par` CLI used to produce compiled.pvm MUST be built from this same rev.
 [dependencies]
-par-runtime = { git = "https://github.com/par-team/par-lang", rev = "78f58f8627b3f390e1250759d1bfc1fc52a5acea" }
-par-builtin = { git = "https://github.com/par-team/par-lang", rev = "78f58f8627b3f390e1250759d1bfc1fc52a5acea" }
+par-runtime = { git = "https://github.com/buj/par-lang", rev = "9af961736d6090ae3ca9ebe6635d459aecd86125" }
+par-builtin = { git = "https://github.com/buj/par-lang", rev = "9af961736d6090ae3ca9ebe6635d459aecd86125" }
 arcstr = "1.2.0"
 bincode = { version = "2.0.1", features = ["serde"] }
 futures = { version = "0.3.34", features = ["executor"] }

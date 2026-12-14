@@ -43,7 +43,7 @@ There is no game logic in TypeScript: legal moves, trades, rolls and so on all c
 
 ## Building
 The engine needs the `par` CLI and `wasm-bindgen`, both at the versions pinned in `../host/Cargo.toml`
-(build `par` with `../tools/par/build.sh`, which also applies a fix for the compiler's memory use),
+(build `par` with `../tools/par/build.sh`; the pinned fork has a fix for the compiler's memory use),
 and a Rust toolchain with the `wasm32-unknown-unknown` target. It also checks that the generated
 protocol code is up to date.
 ```bash
