@@ -242,6 +242,8 @@ def Sage = [<k1> inner, <k2> outer] chan result {
   outer.begin@sage
   Menu(inner, outer).case {
     .chosen(inner) outer => {
+      let (x1) inner = inner
+      outer(x1)
       let (inner) outer = Learn(inner, outer)
       outer.loop@sage
     }
@@ -263,6 +265,8 @@ def Learn = [<k1> inner, <k2> outer] chan result {
       outer.offer
       Menu(inner, outer).case {
         .chosen(inner) outer => {
+          let (x1) inner = inner
+          outer(x1)
           result(inner)
           result <> outer
         }
@@ -300,6 +304,8 @@ def Marlon = [<k1> inner, <k2> outer] chan result {
       Menu(inner, outer).case {
         .chosen(inner) outer => {
           let (inner) outer = Reveal(inner, outer)
+          let (x1) inner = inner
+          outer(x1)
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -314,6 +320,8 @@ def Marlon = [<k1> inner, <k2> outer] chan result {
           let (inner) outer = Reveal(inner, outer)
           let (inner) outer = Reveal(inner, outer)
           let (inner) outer = Reveal(inner, outer)
+          let (x2) inner = inner
+          outer(x2)
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -338,6 +346,8 @@ def Give = [<k1> inner, <k2> outer] chan result {
       outer.done
       let (x2) inner = inner
       outer(x2)
+      let (x3) inner = inner
+      outer(x3)
       result(inner)
       result <> outer
     }
@@ -350,10 +360,14 @@ def Village = [<k1> inner, <k2> outer] chan result {
       outer.bought
       let (x1) inner = inner
       outer(x1)
+      let (x2) inner = inner
+      outer(x2)
       inner.case {
         .revealed inner => {
           outer.revealed
           let (inner) outer = Reveal(inner, outer)
+          let (x3) inner = inner
+          outer(x3)
           result(inner)
           result <> outer
         }
@@ -367,6 +381,8 @@ def Village = [<k1> inner, <k2> outer] chan result {
     .revealed inner => {
       outer.revealed
       let (inner) outer = Reveal(inner, outer)
+      let (x4) inner = inner
+      outer(x4)
       result(inner)
       result <> outer
     }
@@ -375,10 +391,14 @@ def Village = [<k1> inner, <k2> outer] chan result {
 
 def Cave = [<k1> inner, <k2> outer] chan result {
   let (inner) outer = Reveal(inner, outer)
+  let (x1) inner = inner
+  outer(x1)
   outer.case {
     .barrel => {
       let inner = inner.barrel
       let (inner) outer = Reveal(inner, outer)
+      let (x2) inner = inner
+      outer(x2)
       let (inner) outer = Pick(inner, outer)
       result(inner)
       result <> outer
@@ -388,6 +408,8 @@ def Cave = [<k1> inner, <k2> outer] chan result {
       inner.case {
         .empty inner => {
           outer.empty
+          let (x3) inner = inner
+          outer(x3)
           let (inner) outer = Pick(inner, outer)
           result(inner)
           result <> outer
@@ -395,6 +417,8 @@ def Cave = [<k1> inner, <k2> outer] chan result {
         .found inner => {
           outer.found
           let (inner) outer = Reveal(inner, outer)
+          let (x4) inner = inner
+          outer(x4)
           let (inner) outer = Pick(inner, outer)
           result(inner)
           result <> outer

@@ -78,15 +78,17 @@ def Finish = [<k> outcome] outcome.case {
   .sage m => Leave(m),
   .marlon m => m.leave,
   .village v => v.case {
-    .revealed r => let (_) k = Keep(r) in k,
-    .bought(_) next => next.case {
-      .revealed r => let (_) k = Keep(r) in k,
+    .revealed r => let (_) shown = Keep(r) in let (_) k = shown in k,
+    .bought(_) shown => let (_) next = shown in next.case {
+      .revealed r => let (_) shown = Keep(r) in let (_) k = shown in k,
       .soldOut k => k,
     },
   },
   .cave c =>
-    let (_) path = Keep(c) in
-    let (_) exit = Keep(path.barrel) in
+    let (_) shown = Keep(c) in
+    let (_) path = shown in
+    let (_) shown = Keep(path.barrel) in
+    let (_) exit = shown in
     let (_) k = Choose(exit, box [_] .true!) in
     k,
   .portal p => let (_) k = Choose(p, box [_] .true!) in k,

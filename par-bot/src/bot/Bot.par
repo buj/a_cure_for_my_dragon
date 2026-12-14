@@ -158,12 +158,13 @@ def Sage = [plan, <k> sage] plan.begin.case {
   .item((dialect, learn)!) rest => Player.Select(sage, box [d] d == dialect).case {
     .left k => k,
     .chosen(_) teaching => do {
+      let (_) teaching = teaching
       let sage = teaching.case {
         .nothing sage => sage,
         .offer skills => learn.case {
           .none! => Player.Leave(skills),
           .some wanted => Player.Select(skills, box [s] s == wanted).case {
-            .chosen(_) sage => sage,
+            .chosen(_) sage => let (_) sage = sage in sage,
             .left sage => sage,
           },
         },
@@ -181,6 +182,7 @@ def Marlon = [state, <k> marlon] Nat.Repeat(8).begin.case {
       .left marlon => marlon.leave,
       .chosen(_) reveal => do {
         let (d) marlon = Roll(reveal, box [d] Plan.RerollDialect(state, d))
+        let (_) marlon = marlon
         let state = Plan.AfterDialect(state, i, d)
       } in more.loop,
     },
@@ -190,6 +192,7 @@ def Marlon = [state, <k> marlon] Nat.Repeat(8).begin.case {
         let (pair) reveal = Roll(reveal, box [p] Plan.RerollPair(state, p))
         let (first) reveal = Roll(reveal, box [n] Plan.RerollAmount(state, n))
         let (second) marlon = Roll(reveal, box [n] Plan.RerollAmount(state, n))
+        let (_) marlon = marlon
         let state = Plan.AfterIngredients(state, i, pair, first, second)
       } in more.loop,
     },
@@ -207,7 +210,7 @@ dec Give : [State, Nat, <k> Game.Give<k>] (Inventory.PerResource) k
 def Give = [state, index, <k> give] do {
   let offered = Inventory.NoResources
 } in give.begin.case {
-  .done(_) k => (offered) k,
+  .done(_) k => let (_) k = k in (offered) k,
   .amount(r) amounts => do {
     let amount = Plan.GiveAmount(state, index, r)
     let (n) give = Player.Choose(amounts, box [x] x == amount)
@@ -219,11 +222,15 @@ dec Village : [State, <k> Game.Village<k>] k
 def Village = [state, <k> village] village.case {
   .revealed r => do {
     let (_) k = Roll(r, box [p] Plan.RerollPage(state, p))
+    let (_) k = k
   } in k,
-  .bought(_) next => next.case {
+  .bought(_) shown => do {
+    let (_) next = shown
+  } in next.case {
     .soldOut k => k,
     .revealed r => do {
       let (_) k = Roll(r, box [p] Plan.RerollPage(state, p))
+      let (_) k = k
     } in k,
   },
 }
@@ -231,17 +238,20 @@ def Village = [state, <k> village] village.case {
 dec Cave : [State, Types.Pos, <k> Game.Cave<k>] k
 def Cave = [state, cave, <k> c] do {
   let (first) path = Roll(c, box [b] Plan.RerollBarrel(state, b))
+  let (_) path = path
   let state = Rules.Gain(state, first)
   let inside = State.Fields(state).setPos(cave).state
 } in if {
   Plan.CaveTreasure(state) => path.treasure.case {
-    .empty exit => Exit(inside, exit),
+    .empty exit => let (_) exit = exit in Exit(inside, exit),
     .found r => do {
       let (_) exit = Roll(r, box [a] Plan.RerollArtifact(state, a))
+      let (_) exit = exit
     } in Exit(inside, exit),
   },
   else => do {
     let (second) exit = Roll(path.barrel, box [b] Plan.RerollBarrel(state, b))
+    let (_) exit = exit
   } in Exit(Rules.Gain(inside, second), exit),
 }
 

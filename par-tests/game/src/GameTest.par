@@ -134,10 +134,14 @@ def TestGoldenDieReroll: [Test] ! = [test] do {
           roll.case {
             .shown(_) game => {
               test.check("the Golden Die offers a reroll", .false!)
+              let (_) game = game
               let ! = Player.Quit(game)
             }
             .offer(first) die => {
               let (page) game = die.reroll
+              // The game shows the view at once (the page is in the log), and again when the turn comes back.
+              let (revealed) game = game
+              test.check("the page is shown at once", List.First(revealed.history) == .some (0, .page((-2, 0)!, page)!)!)
               let (view) game = game
               let shown = World.Get(view.world, (-2, 0)!)
               test.check("the rerolled page is on sale", shown == .some (.plains!, .some .village *((page, 1, .false!)!), .no!)!)
@@ -168,10 +172,12 @@ def TestGoldenDieKeep: [Test] ! = [test] do {
           roll.case {
             .shown(_) game => {
               test.check("the Golden Die offers a reroll", .false!)
+              let (_) game = game
               let ! = Player.Quit(game)
             }
             .offer(first) die => {
               let (view) game = die.keep
+              let (view) game = game
               test.check("the first result is the one on sale",
                 World.Get(view.world, (-2, 0)!) == .some (.plains!, .some .village *((first, 1, .false!)!), .no!)!)
               test.check("the decision to keep it is recorded too",
@@ -199,14 +205,20 @@ def TestCave: [Test] ! = [test] do {
         outcome is .cave cave => {
           let (barrel) path = Player.Keep(cave)
           test.check("a barrel from the table", List.Contains(Rules.Barrels, barrel))
+          // The first barrel is in the view at once, before the player chooses between the chest and the second barrel.
+          let (opened) path = path
+          test.check("the first barrel is in the history", List.First(opened.history) == .some (opened.turn, .barrel barrel)!)
           path.treasure.case {
             .empty exits => {
               test.check("the chest has an artifact", .false!)
+              let (_) exits = exits
               let (_) game = Player.Choose(exits, box [_] .true!)
               let ! = Player.Quit(game)
             }
             .found roll => {
               let (artifact) exits = Player.Keep(roll)
+              let (found) exits = exits
+              test.check("the artifact is shown at once", Character.HasArtifact(found.character, artifact))
               let (exit) game = Player.Choose(exits, box [_] .true!)
               let (view) game = game
               test.check("four turns in the cave", view.turn == 4)
@@ -243,6 +255,10 @@ def TestMarlonRevealsADialect: [Test] ! = [test] do {
             }
             .chosen(_) roll => {
               let (dialect) marlon = Player.Keep(roll)
+              // The reveal is shown at once, not when the visit ends.
+              let (revealed) marlon = marlon
+              test.check("shown at once: the dialect", Util.At(revealed.recipes, 1, .unknown (0, 0)!) == .dialect (dialect, 3)!)
+              test.check("shown at once: the rubies paid", Inventory.RubiesOf(Character.InventoryOf(revealed.character)) == 0)
               let (view) game = marlon.leave
               test.check("recipe 1 knows its dialect", Util.At(view.recipes, 1, .unknown (0, 0)!) == .dialect (dialect, 3)!)
               test.check("paid two rubies", Inventory.RubiesOf(Character.InventoryOf(view.character)) == 0)
@@ -284,6 +300,9 @@ def TestGiveIngredients: [Test] ! = [test] do {
                 }
                 .done(recipe) marlon => {
                   test.check("the recipe is finished", recipe == .finished (fish, 4, (0, 2, 1)!)!)
+                  let (given) marlon = marlon
+                  test.check("shown at once: the goods are given", Inventory.GoodsOf(Character.InventoryOf(given.character), .mushroom!) == 0)
+                  test.check("shown at once: in the history", List.First(given.history) == .some (given.turn, .potion 0)!)
                   let (view) game = marlon.leave
                   let inventory = Character.InventoryOf(view.character)
                   test.check("the goods are given", Inventory.GoodsOf(inventory, .mushroom!) == 0 and Inventory.GoodsOf(inventory, .waterlily!) == 0)
