@@ -465,3 +465,112 @@ def TestTidyMarlonKeepsTrackOfIngredientsRevealed: [Test] ! = [test] do {
     }
   }
 } in !
+
+def TestTidyOffersMarlonAndMarketWithNothingToDo: [Test] ! = [test] do {
+  // With nothing at all (no rubies, goods or pages) the game offers neither Marlon nor the market; Tidy
+  // does, and notes in the log why there was nothing to do when one is asked for.
+  let recipes: List<Recipes.Recipe> = *(.unknown (4, 1)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let marlon: Game.Action = .marlon (0, 8)!
+  let state = NextToMarlon(recipes, Inventory.Empty)
+  let (plain) plainGame = Game.Resume(state)
+  test.check("the game doesn't offer Marlon", List.Count(plain.actions, box [a] a == marlon) == 0)
+  let ! = Player.Quit((plain) plainGame)
+  let (view) tidy = Transformers.Tidy(Game.Resume(state))
+  test.check("Tidy does", List.Count(view.actions, box [a] a == marlon) == 1)
+  ActTidy((view) tidy, box [a] a == marlon).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          let (view) game = marlon.leave
+          test.check("the log says why", List.First(view.history) == .some (view.turn, .nothingToDo .marlon!)!)
+          let ! = Player.Quit((view) game)
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+  // The market at (-3, 6).
+  let state = Standing((-3, 7)!, box [c] Character.WithInventory(c, Inventory.Empty))
+  let market: Game.Action = .market (-3, 6)!
+  let (view) tidy = Transformers.Tidy(Game.Resume(state))
+  test.check("Tidy offers the market", List.Count(view.actions, box [a] a == market) == 1)
+  ActTidy((view) tidy, box [a] a == market).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .market trades => {
+          let (listed) menu = trades
+          test.check("no trades", listed == .end!)
+          let (view) game = Player.Leave((listed) menu)
+          test.check("the log says why", List.First(view.history) == .some (view.turn, .nothingToDo .market!)!)
+          let ! = Player.Quit((view) game)
+        }
+        else => {
+          test.check("the market", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestTidyGiveInTwoRounds: [Test] ! = [test] do {
+  // Recipe 0 needs 3 mushrooms; give 1, then the next give is capped at the 2 still needed.
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (0, 3, 0)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let state = NextToMarlon(recipes, Inventory.Goods(.mushroom!, 4))
+  ActTidy(Transformers.Tidy(Game.Resume(state)), box [a] a == .marlon (0, 8)!).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.give, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 takes ingredients", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(_) amounts => {
+                  let (offered) walk = amounts
+                  test.check("first round: up to 3", offered == *(0, 1, 2, 3))
+                  let (_) give = Player.Take(offered, walk, box [n] n == 1)
+                  give.loop
+                }
+                .done(_) marlon => {
+                  Player.Select(marlon.give, box [i] i == 0).case {
+                    .left marlon => {
+                      test.check("still takes ingredients", .false!)
+                      let ! = Player.Quit(marlon.leave)
+                    }
+                    .chosen(_) give => {
+                      give.begin.case {
+                        .amount(_) amounts => {
+                          let (offered) walk = amounts
+                          test.check("second round: up to the 2 still needed", offered == *(0, 1, 2))
+                          let (_) give = Player.Take(offered, walk, box [n] n == 0)
+                          give.loop
+                        }
+                        .done(_) marlon => {
+                          let ! = Player.Quit(marlon.leave)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !

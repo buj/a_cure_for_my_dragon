@@ -169,3 +169,54 @@ def TestPlaysOn: [Test] ! = [test] do {
   let result = Bot.Play(40, Bot.SetUp(Game.NewGame("bot test")))
   test.check("still playing, some turns in", if { result is .gaveUp turn => turn >= 10, else => .false! })
 } in !
+
+dec QuitAssisted : [Assist.Assisted] !
+def QuitAssisted = [game] let (_) rest = game in rest.case {
+  .turn turn => turn.quit,
+  .won ending => ending.quit,
+  .deadEnd ending => ending.quit,
+}
+
+// What the browser plays has the game's Tidy under it: giving to Marlon offers no more than a recipe needs.
+def TestBrowserGameCapsGivenIngredients: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (0, 2, 0)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let f = State.Fields(Standing((1, 8)!, Inventory.Goods(.mushroom!, 2)))
+  let character = Character.Gain(Character.WithArtifact(Character.WithSkill(f.character, .heftyPockets!), .leatherBackpack!), Inventory.Goods(.mushroom!, 2))
+  let state = f.setCharacter(character).setRecipes(recipes).state
+  let (view) rest = Main.Load(state)
+  rest.case {
+    .turn turn => {
+      let (_) outcome = Player.Choose(turn.act, box [a] a == .marlon (0, 8)!)
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.give, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 takes ingredients", .false!)
+              let ! = QuitAssisted(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(_) amounts => {
+                  let (offered) walk = amounts
+                  test.check("no more than the 2 needed (4 are held)", offered == *(0, 1, 2))
+                  let (_) give = Player.Take(offered, walk, box [n] n == 0)
+                  give.loop
+                }
+                .done(_) marlon => {
+                  let ! = QuitAssisted(marlon.leave)
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = QuitAssisted(Player.Finish(outcome))
+        }
+      }
+    }
+    .won ending => { let ! = ending.quit }
+    .deadEnd ending => { let ! = ending.quit }
+  }
+} in !
