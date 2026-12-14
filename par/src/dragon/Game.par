@@ -161,50 +161,54 @@ export {
   // shows the view.
   type Merchant<k> = iterative@merchant Menu<(Types.Dialect, Types.Dialect)!, (View) self@merchant, k>
 
-  // Translate pages for a ruby each; after each one, the sage may teach a skill for another ruby.
-  type Sage<k> = iterative@sage Menu<Types.Dialect, Learn<self@sage>, k>
+  // Translate pages for a ruby each; after each one, the game shows the view, and the sage may teach a
+  // skill for another ruby (the view is shown again after that).
+  type Sage<k> = iterative@sage Menu<Types.Dialect, (View) Learn<self@sage>, k>
 
   type Learn<k> = either {
     // Nothing left to learn from this sage, or no ruby to pay with.
     .nothing k,
     // Take a skill, or leave without learning one.
-    .offer Menu<Types.Skill, k, k>,
+    .offer Menu<Types.Skill, (View) k, k>,
   }
 
-  // Marlon's three services; each lists the recipes it applies to, by index (0, 1, 2).
+  // Marlon's three services; each lists the recipes it applies to, by index (0, 1, 2). After each
+  // service, the game shows the view (the rubies, pages, recipes and history have changed).
   type Marlon<k> = iterative@marlon choice {
     .leave => k,
     // Pay the recipe's rubies; its dialect is rolled.
-    .revealDialect => Menu<Nat, Reveal<Types.Dialect, self@marlon>, self@marlon>,
+    .revealDialect => Menu<Nat, Reveal<Types.Dialect, (View) self@marlon>, self@marlon>,
     // Pay the translated pages; the pair of ingredients is rolled, then the two amounts.
-    .revealIngredients => Menu<Nat, Reveal<(Types.Resource, Types.Resource)!, Reveal<Nat, Reveal<Nat, self@marlon>>>, self@marlon>,
+    .revealIngredients => Menu<Nat, Reveal<(Types.Resource, Types.Resource)!, Reveal<Nat, Reveal<Nat, (View) self@marlon>>>, self@marlon>,
     // Bring ingredients for a recipe.
     .give => Menu<Nat, Give<self@marlon>, self@marlon>,
   }
 
-  // For each ingredient the recipe still needs: how many to give. Then the updated recipe.
+  // For each ingredient the recipe still needs: how many to give. Then the updated recipe, and the view.
   type Give<k> = recursive@give either {
     .amount(Types.Resource) Pick<Nat, self@give>,
-    .done(Recipes.Recipe) k,
+    .done(Recipes.Recipe) (View) k,
   }
 
-  // A village reveals a page when nothing is on sale; otherwise the page on sale is bought, which
-  // reveals the second page, if any.
+  // A village reveals a page when nothing is on sale; otherwise the page on sale is bought (the game
+  // shows the view), which reveals the second page, if any. After a reveal, the game shows the view.
   type Village<k> = either {
-    .revealed Reveal<Pages.LostPage, k>,
-    .bought(Pages.LostPage) either {
-      .revealed Reveal<Pages.LostPage, k>,
+    .revealed Reveal<Pages.LostPage, (View) k>,
+    .bought(Pages.LostPage) (View) either {
+      .revealed Reveal<Pages.LostPage, (View) k>,
       .soldOut k,
     },
   }
 
-  // The first barrel, then left to the treasure chest or right to the second barrel, then out.
-  type Cave<k> = Reveal<Inventory, choice {
-    .barrel => Reveal<Inventory, Pick<Types.Pos, k>>,
+  // The first barrel (the game shows the view with what it held, before the player chooses), then left
+  // to the treasure chest or right to the second barrel, then out. After each barrel and the treasure,
+  // the game shows the view.
+  type Cave<k> = Reveal<Inventory, (View) choice {
+    .barrel => Reveal<Inventory, (View) Pick<Types.Pos, k>>,
     .treasure => either {
-      .found Reveal<Types.Artifact, Pick<Types.Pos, k>>,
+      .found Reveal<Types.Artifact, (View) Pick<Types.Pos, k>>,
       // All three artifacts are found already: the chest is empty.
-      .empty Pick<Types.Pos, k>,
+      .empty (View) Pick<Types.Pos, k>,
     },
   }>
 
@@ -549,6 +553,7 @@ def SageSession = [state, sage, <k> player] chan result {
     }
     .chosen(dialect) player => {
       let state = Rules.Translate(state, dialect)->Util.OrElse(state)
+      player(ViewAfter(state))
       let learnable = Rules.Learnable(State.Fields(state).character, sage)
       if learnable == .end! => {
         player.nothing
@@ -561,6 +566,7 @@ def SageSession = [state, sage, <k> player] chan result {
         }
         .chosen(skill) player => {
           let state = Rules.Learn(state, skill)->Util.OrElse(state)
+          player(ViewAfter(state))
           player.loop@sage
         }
       }
@@ -590,6 +596,7 @@ def MarlonSession = [state, <k> player] chan result {
           let (dialects, _, _)! = State.Fields(state).generator
           let (drawn) (state) player = Roll(state, Util.NonEmpty(dialects, .bird!), box [d] .dialect d, player)
           let state = Rules.RevealDialect(state, index, drawn)->Util.OrElse(state)
+          player(ViewAfter(state))
           player.loop@marlon
         }
       }
@@ -606,6 +613,7 @@ def MarlonSession = [state, <k> player] chan result {
           let remaining = Util.TakeAt(amounts, first)->Option.Map(box [(_) rest] rest)->Util.OrElse(.end!)
           let (second) (state) player = Roll(state, Util.NonEmpty(remaining, 1), box [n] .amount n, player)
           let state = Rules.RevealIngredients(state, index, pair, first, second)->Util.OrElse(state)
+          player(ViewAfter(state))
           player.loop@marlon
         }
       }
@@ -642,6 +650,7 @@ def GiveSession = [state, index, <k> player] chan result {
     .end! => {
       let state = Rules.Contribute(state, index, offered)->Util.OrElse(state)
       player.done(RecipeAt(state, index))
+      player(ViewAfter(state))
       result(state)
       result <> player
     }
@@ -655,13 +664,14 @@ def GiveSession = [state, index, <k> player] chan result {
 }
 
 // Rolls for a lost page for the village at `pos`, and reveals it there.
-dec RevealPage : [State, Types.Pos, <k> dual Reveal<Pages.LostPage, k>] (State) dual k
+dec RevealPage : [State, Types.Pos, <k> dual Reveal<Pages.LostPage, (View) k>] (State) dual k
 def RevealPage = [state, pos, <k> player] chan result {
   let wheel = State.Fields(state).wheel
   let pages = List.FilterMap(Nat.Range(0, Pages.MaxShift + 1), box [shift]
     Pages.Draw(wheel, shift)->Option.Map(box [(page) _] page))
   let (shift) (state) player = Roll(state, Util.NonEmpty(pages, (.bird!, .honey!)!), box [p] .page p, player)
   let state = Rules.RevealVillagePage(state, pos, shift)->Option.Map(box [(_) s] s)->Util.OrElse(state)
+  player(ViewAfter(state))
   result(state)
   result <> player
 }
@@ -678,6 +688,7 @@ def VillageSession = [state, pos, <k> player] chan result {
   let page = Pages.OnSale(village)->Option.Map(box [(page, _, _)!] page)->Util.OrElse((.bird!, .honey!)!)
   let state = Rules.BuyVillagePage(state, pos)->Util.OrElse(state)
   player.bought(page)
+  player(ViewAfter(state))
   if Rules.VillageAt(state, pos) is .some village and Pages.NeedsReveal(village) => {
     player.revealed
     let (state) player = RevealPage(state, pos, player)
@@ -694,10 +705,12 @@ def CaveSession = [state, cave, <k> player] chan result {
   let barrels = Util.NonEmpty(Rules.Barrels, Inventory.Empty)
   let (found) (state) player = Roll(state, barrels, box [b] .barrel b, player)
   let state = Rules.OpenBarrel(state, Util.At(Rules.Barrels, found, Inventory.Empty))
+  player(ViewAfter(state))
   player.case {
     .barrel => {
       let (found) (state) player = Roll(state, barrels, box [b] .barrel b, player)
       let state = Rules.OpenBarrel(state, Util.At(Rules.Barrels, found, Inventory.Empty))
+      player(ViewAfter(state))
       let (state) player = LeaveCave(state, cave, player)
       result(state)
       result <> player
@@ -707,6 +720,7 @@ def CaveSession = [state, cave, <k> player] chan result {
       if treasures == .end! => {
         player.empty
         let state = Rules.EmptyChest(state)
+        player(ViewAfter(state))
         let (state) player = LeaveCave(state, cave, player)
         result(state)
         result <> player
@@ -714,6 +728,7 @@ def CaveSession = [state, cave, <k> player] chan result {
       player.found
       let (found) (state) player = Roll(state, Util.NonEmpty(treasures, .goldenDie!), box [a] .artifact a, player)
       let state = Rules.FindArtifact(state, Util.At(treasures, found, .goldenDie!))
+      player(ViewAfter(state))
       let (state) player = LeaveCave(state, cave, player)
       result(state)
       result <> player

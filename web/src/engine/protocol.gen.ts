@@ -326,23 +326,72 @@ export class Reveal<A, K> extends Linear {
   }
 }
 
-export class CaveKTreasure<K> extends Linear {
+export class CaveKRestBarrelK<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public async next(): Promise<{ kind: "empty"; rest: Pick<Position, K> } | { kind: "found"; rest: Reveal<Artifact, Pick<Position, K>> }> {
-    const h = this.use("CaveKTreasure.next");
+  public receive(): [View, Pick<Position, K>] {
+    const h = this.use("CaveKRestBarrelK.receive");
+    const first = View$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: this.env.k })(h)];
+  }
+}
+
+export class CaveKRestTreasureEmpty<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, Pick<Position, K>] {
+    const h = this.use("CaveKRestTreasureEmpty.receive");
+    const first = View$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: this.env.k })(h)];
+  }
+}
+
+export class CaveKRestTreasureFoundK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, Pick<Position, K>] {
+    const h = this.use("CaveKRestTreasureFoundK.receive");
+    const first = View$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: this.env.k })(h)];
+  }
+}
+
+export class CaveKRestTreasure<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public async next(): Promise<{ kind: "empty"; rest: CaveKRestTreasureEmpty<K> } | { kind: "found"; rest: Reveal<Artifact, CaveKRestTreasureFoundK<K>> }> {
+    const h = this.use("CaveKRestTreasure.next");
     const tag = await h.case();
     switch (tag) {
       case "empty": {
-        return { kind: "empty" as const, rest: Pick$({ a: D.pos, k: this.env.k })(h) };
+        return { kind: "empty" as const, rest: ((x: ParHandle) => new CaveKRestTreasureEmpty(x, this.env))(h) };
       }
       case "found": {
-        return { kind: "found" as const, rest: Reveal$({ a: D.artifact, k: Pick$({ a: D.pos, k: this.env.k }) })(h) };
+        return { kind: "found" as const, rest: Reveal$({ a: D.artifact, k: ((x: ParHandle) => new CaveKRestTreasureFoundK(x, this.env)) })(h) };
       }
       default:
-        throw new Error(`CaveKTreasure.next: unexpected ${tag}`);
+        throw new Error(`CaveKRestTreasure.next: unexpected ${tag}`);
     }
+  }
+}
+
+export class CaveKRest<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public barrel(): Reveal<InventoryOpt, CaveKRestBarrelK<K>> {
+    const h = this.use("CaveKRest.barrel");
+    h.signal("barrel");
+    return Reveal$({ a: D.inventoryOpt, k: ((x: ParHandle) => new CaveKRestBarrelK(x, this.env)) })(h);
+  }
+  public treasure(): CaveKRestTreasure<K> {
+    const h = this.use("CaveKRest.treasure");
+    h.signal("treasure");
+    return ((x: ParHandle) => new CaveKRestTreasure(x, this.env))(h);
   }
 }
 
@@ -350,19 +399,16 @@ export class CaveK<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public barrel(): Reveal<InventoryOpt, Pick<Position, K>> {
-    const h = this.use("CaveK.barrel");
-    h.signal("barrel");
-    return Reveal$({ a: D.inventoryOpt, k: Pick$({ a: D.pos, k: this.env.k }) })(h);
-  }
-  public treasure(): CaveKTreasure<K> {
-    const h = this.use("CaveK.treasure");
-    h.signal("treasure");
-    return ((x: ParHandle) => new CaveKTreasure(x, this.env))(h);
+  public receive(): [View, CaveKRest<K>] {
+    const h = this.use("CaveK.receive");
+    const first = View$({  })(h.receive());
+    return [first, ((x: ParHandle) => new CaveKRest(x, this.env))(h)];
   }
 }
 
-// The first barrel, then left to the treasure chest or right to the second barrel, then out.
+// The first barrel (the game shows the view with what it held, before the player chooses), then left
+// to the treasure chest or right to the second barrel, then out. After each barrel and the treasure,
+// the game shows the view.
 export interface Cave<K> extends Reveal<InventoryOpt, CaveK<K>> {}
 export function Cave$<K>(env: { k: Cont<K> }): Cont<Cave<K>> {
   return (h) => Reveal$({ a: D.inventoryOpt, k: ((x: ParHandle) => new CaveK(x, env)) })(h);
@@ -457,7 +503,18 @@ export function Market$<K>(env: { k: Cont<K> }): Cont<Market<K>> {
   return (h) => Menu$({ a: D.trade, chosen: ((x: ParHandle) => new MarketChosen(x, env)), k: env.k })(h);
 }
 
-// For each ingredient the recipe still needs: how many to give. Then the updated recipe.
+export class GiveDone<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, K] {
+    const h = this.use("GiveDone.receive");
+    const first = View$({  })(h.receive());
+    return [first, this.env.k(h)];
+  }
+}
+
+// For each ingredient the recipe still needs: how many to give. Then the updated recipe, and the view.
 export function Give$<K>(env: { k: Cont<K> }): Cont<Give<K>> {
   return (h) => new Give(h, env);
 }
@@ -466,7 +523,7 @@ export class Give<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public async next(): Promise<{ kind: "amount"; value: AlchemicalResource; rest: Pick<number, Give<K>> } | { kind: "done"; value: Recipe; rest: K }> {
+  public async next(): Promise<{ kind: "amount"; value: AlchemicalResource; rest: Pick<number, Give<K>> } | { kind: "done"; value: Recipe; rest: GiveDone<K> }> {
     const h = this.use("Give.next");
     const tag = await h.case();
     switch (tag) {
@@ -476,7 +533,7 @@ export class Give<K> extends Linear {
       }
       case "done": {
         const value = D.recipe(await h.receiveData());
-        return { kind: "done" as const, value, rest: this.env.k(h) };
+        return { kind: "done" as const, value, rest: ((x: ParHandle) => new GiveDone(x, this.env))(h) };
       }
       default:
         throw new Error(`Give.next: unexpected ${tag}`);
@@ -484,7 +541,30 @@ export class Give<K> extends Linear {
   }
 }
 
-// Marlon's three services; each lists the recipes it applies to, by index (0, 1, 2).
+export class MarlonRevealDialectChosenK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, Marlon<K>] {
+    const h = this.use("MarlonRevealDialectChosenK.receive");
+    const first = View$({  })(h.receive());
+    return [first, Marlon$(this.env)(h)];
+  }
+}
+
+export class MarlonRevealIngredientsChosenKKK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, Marlon<K>] {
+    const h = this.use("MarlonRevealIngredientsChosenKKK.receive");
+    const first = View$({  })(h.receive());
+    return [first, Marlon$(this.env)(h)];
+  }
+}
+
+// Marlon's three services; each lists the recipes it applies to, by index (0, 1, 2). After each
+// service, the game shows the view (the rubies, pages, recipes and history have changed).
 export function Marlon$<K>(env: { k: Cont<K> }): Cont<Marlon<K>> {
   return (h) => new Marlon(h, env);
 }
@@ -503,15 +583,15 @@ export class Marlon<K> extends Linear {
     h.signal("leave");
     return this.env.k(h);
   }
-  public revealDialect(): Menu<number, Reveal<Dialect, Marlon<K>>, Marlon<K>> {
+  public revealDialect(): Menu<number, Reveal<Dialect, MarlonRevealDialectChosenK<K>>, Marlon<K>> {
     const h = this.use("Marlon.revealDialect");
     h.signal("revealDialect");
-    return Menu$({ a: D.nat, chosen: Reveal$({ a: D.dialect, k: Marlon$(this.env) }), k: Marlon$(this.env) })(h);
+    return Menu$({ a: D.nat, chosen: Reveal$({ a: D.dialect, k: ((x: ParHandle) => new MarlonRevealDialectChosenK(x, this.env)) }), k: Marlon$(this.env) })(h);
   }
-  public revealIngredients(): Menu<number, Reveal<[AlchemicalResource, AlchemicalResource], Reveal<number, Reveal<number, Marlon<K>>>>, Marlon<K>> {
+  public revealIngredients(): Menu<number, Reveal<[AlchemicalResource, AlchemicalResource], Reveal<number, Reveal<number, MarlonRevealIngredientsChosenKKK<K>>>>, Marlon<K>> {
     const h = this.use("Marlon.revealIngredients");
     h.signal("revealIngredients");
-    return Menu$({ a: D.nat, chosen: Reveal$({ a: D.tuple(D.resource, D.resource), k: Reveal$({ a: D.nat, k: Reveal$({ a: D.nat, k: Marlon$(this.env) }) }) }), k: Marlon$(this.env) })(h);
+    return Menu$({ a: D.nat, chosen: Reveal$({ a: D.tuple(D.resource, D.resource), k: Reveal$({ a: D.nat, k: Reveal$({ a: D.nat, k: ((x: ParHandle) => new MarlonRevealIngredientsChosenKKK(x, this.env)) }) }) }), k: Marlon$(this.env) })(h);
   }
 }
 
@@ -533,6 +613,17 @@ export function Merchant$<K>(env: { k: Cont<K> }): Cont<Merchant<K>> {
   return (h) => Menu$({ a: D.tuple(D.dialect, D.dialect), chosen: ((x: ParHandle) => new MerchantChosen(x, env)), k: env.k })(h);
 }
 
+export class LearnOfferChosen<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, K] {
+    const h = this.use("LearnOfferChosen.receive");
+    const first = View$({  })(h.receive());
+    return [first, this.env.k(h)];
+  }
+}
+
 export function Learn$<K>(env: { k: Cont<K> }): Cont<Learn<K>> {
   return (h) => new Learn(h, env);
 }
@@ -541,7 +632,7 @@ export class Learn<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public async next(): Promise<{ kind: "nothing"; rest: K } | { kind: "offer"; rest: Menu<Skill, K, K> }> {
+  public async next(): Promise<{ kind: "nothing"; rest: K } | { kind: "offer"; rest: Menu<Skill, LearnOfferChosen<K>, K> }> {
     const h = this.use("Learn.next");
     const tag = await h.case();
     switch (tag) {
@@ -549,7 +640,7 @@ export class Learn<K> extends Linear {
         return { kind: "nothing" as const, rest: this.env.k(h) };
       }
       case "offer": {
-        return { kind: "offer" as const, rest: Menu$({ a: D.skill, chosen: this.env.k, k: this.env.k })(h) };
+        return { kind: "offer" as const, rest: Menu$({ a: D.skill, chosen: ((x: ParHandle) => new LearnOfferChosen(x, this.env)), k: this.env.k })(h) };
       }
       default:
         throw new Error(`Learn.next: unexpected ${tag}`);
@@ -557,34 +648,79 @@ export class Learn<K> extends Linear {
   }
 }
 
-// Translate pages for a ruby each; after each one, the sage may teach a skill for another ruby.
-export interface Sage<K> extends Menu<Dialect, Learn<Sage<K>>, K> {}
+export class SageChosen<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, Learn<Sage<K>>] {
+    const h = this.use("SageChosen.receive");
+    const first = View$({  })(h.receive());
+    return [first, Learn$({ k: Sage$(this.env) })(h)];
+  }
+}
+
+// Translate pages for a ruby each; after each one, the game shows the view, and the sage may teach a
+// skill for another ruby (the view is shown again after that).
+export interface Sage<K> extends Menu<Dialect, SageChosen<K>, K> {}
 export function Sage$<K>(env: { k: Cont<K> }): Cont<Sage<K>> {
-  return (h) => Menu$({ a: D.dialect, chosen: Learn$({ k: Sage$(env) }), k: env.k })(h);
+  return (h) => Menu$({ a: D.dialect, chosen: ((x: ParHandle) => new SageChosen(x, env)), k: env.k })(h);
+}
+
+export class VillageBoughtRestRevealedK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, K] {
+    const h = this.use("VillageBoughtRestRevealedK.receive");
+    const first = View$({  })(h.receive());
+    return [first, this.env.k(h)];
+  }
+}
+
+export class VillageBoughtRest<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public async next(): Promise<{ kind: "revealed"; rest: Reveal<LostPage, VillageBoughtRestRevealedK<K>> } | { kind: "soldOut"; rest: K }> {
+    const h = this.use("VillageBoughtRest.next");
+    const tag = await h.case();
+    switch (tag) {
+      case "revealed": {
+        return { kind: "revealed" as const, rest: Reveal$({ a: D.lostPage, k: ((x: ParHandle) => new VillageBoughtRestRevealedK(x, this.env)) })(h) };
+      }
+      case "soldOut": {
+        return { kind: "soldOut" as const, rest: this.env.k(h) };
+      }
+      default:
+        throw new Error(`VillageBoughtRest.next: unexpected ${tag}`);
+    }
+  }
 }
 
 export class VillageBought<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public async next(): Promise<{ kind: "revealed"; rest: Reveal<LostPage, K> } | { kind: "soldOut"; rest: K }> {
-    const h = this.use("VillageBought.next");
-    const tag = await h.case();
-    switch (tag) {
-      case "revealed": {
-        return { kind: "revealed" as const, rest: Reveal$({ a: D.lostPage, k: this.env.k })(h) };
-      }
-      case "soldOut": {
-        return { kind: "soldOut" as const, rest: this.env.k(h) };
-      }
-      default:
-        throw new Error(`VillageBought.next: unexpected ${tag}`);
-    }
+  public receive(): [View, VillageBoughtRest<K>] {
+    const h = this.use("VillageBought.receive");
+    const first = View$({  })(h.receive());
+    return [first, ((x: ParHandle) => new VillageBoughtRest(x, this.env))(h)];
   }
 }
 
-// A village reveals a page when nothing is on sale; otherwise the page on sale is bought, which
-// reveals the second page, if any.
+export class VillageRevealedK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, K] {
+    const h = this.use("VillageRevealedK.receive");
+    const first = View$({  })(h.receive());
+    return [first, this.env.k(h)];
+  }
+}
+
+// A village reveals a page when nothing is on sale; otherwise the page on sale is bought (the game
+// shows the view), which reveals the second page, if any. After a reveal, the game shows the view.
 export function Village$<K>(env: { k: Cont<K> }): Cont<Village<K>> {
   return (h) => new Village(h, env);
 }
@@ -593,7 +729,7 @@ export class Village<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public async next(): Promise<{ kind: "bought"; value: LostPage; rest: VillageBought<K> } | { kind: "revealed"; rest: Reveal<LostPage, K> }> {
+  public async next(): Promise<{ kind: "bought"; value: LostPage; rest: VillageBought<K> } | { kind: "revealed"; rest: Reveal<LostPage, VillageRevealedK<K>> }> {
     const h = this.use("Village.next");
     const tag = await h.case();
     switch (tag) {
@@ -602,7 +738,7 @@ export class Village<K> extends Linear {
         return { kind: "bought" as const, value, rest: ((x: ParHandle) => new VillageBought(x, this.env))(h) };
       }
       case "revealed": {
-        return { kind: "revealed" as const, rest: Reveal$({ a: D.lostPage, k: this.env.k })(h) };
+        return { kind: "revealed" as const, rest: Reveal$({ a: D.lostPage, k: ((x: ParHandle) => new VillageRevealedK(x, this.env)) })(h) };
       }
       default:
         throw new Error(`Village.next: unexpected ${tag}`);
