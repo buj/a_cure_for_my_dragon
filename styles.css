@@ -158,3 +158,78 @@ body {
   white-space: normal;
   color: #aa0000;
 }
+
+/* The board has a frame of its own: zooming it scrolls inside the frame, and the toolbar and the side
+   panels don't move. Nothing on it can be selected (Chrome on Android would offer to search for the
+   wizard) or flashes when tapped, and the browser leaves touches to the board's own pan and zoom. */
+.boardFrame {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+.boardViewport {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  touch-action: none;
+  overscroll-behavior: contain;
+}
+.boardViewport,
+.boardViewport * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.board {
+  display: block;
+}
+.boardZoom {
+  position: absolute;
+  top: 0.3em;
+  right: 0.3em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+}
+.boardZoom button {
+  min-width: 2.4em;
+  min-height: 2.4em;
+
+/* The log's toggle: stays at the top of the log's column while it scrolls. */
+.logToggle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  margin: 0 0 0.3em;
+  text-align: left;
+}
+
+/* The buttons the game asks its choices with (a trade, a skill, ...): big, with room between them so a
+   finger can hit the right one, and an outline while one is pressed and not yet released, so it's
+   clear which one it will be. */
+.actionButton {
+  display: block;
+  box-sizing: border-box;
+  min-height: 2.75em;
+  margin: 0.4em 0.2em;
+  padding: 0.5em 0.8em;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  outline: 0 solid transparent;
+  outline-offset: 2px;
+}
+.actionButton:active {
+  outline: 0.2em solid #1a73e8;
+  background: #dbe8fd;
+}
+.actionButton:focus-visible {
+  outline: 0.2em solid #1a73e8;
+}
