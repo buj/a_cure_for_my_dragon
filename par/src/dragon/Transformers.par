@@ -279,24 +279,9 @@ def Idleness = [view, action] if {
   else => .none!,
 }
 
-// Entries Tidy added to the history, each with how long the history was when it was added.
-type Notices = List<(Nat, History.Entry)!>
-
-// The history with the notices where they were added (the latest first).
-dec WithNotices : [List<History.Entry>, Notices] List<History.Entry>
-def WithNotices = [history, notices] do {
-  let count = List.Length(history)
-} in List.FlatMap(List.Enumerate(history), box [(i) entry] Util.Append(
-  List.FilterMap(notices, box [(length, notice)!] if {
-    Nat.Max(0, count - length) == i => .some notice,
-    else => .none!,
-  }),
-  *(entry),
-))
-
-// The view, with the notices in its history.
-dec Tidied : [Game.View, Notices] Game.View
-def Tidied = [view, notices] box case {
+// The view, with the actions Tidy offers.
+dec Tidied : [Game.View] Game.View
+def Tidied = [view] box case {
   .turn => view.turn,
   .pos => view.pos,
   .world => view.world,
@@ -306,7 +291,7 @@ def Tidied = [view, notices] box case {
   .wheel => view.wheel,
   .lastCave => view.lastCave,
   .generator => view.generator,
-  .history => WithNotices(view.history, notices),
+  .history => view.history,
   .actions => Util.Append(view.actions, Extras(view)),
 }
 
@@ -525,13 +510,13 @@ def MenuWhere = [<a: data, c1, k1> inner, <c2, k2> outer, keep] chan result {
 }
 
 // The market: only the trades that gain something.
-dec Market : [<k1> Game.Market<k1>, <k2> dual Game.Market<k2>, Game.View, Notices] (k1) dual k2
-def Market = [<k1> inner, <k2> outer, view, notices] chan result {
+dec Market : [<k1> Game.Market<k1>, <k2> dual Game.Market<k2>, Game.View] (k1) dual k2
+def Market = [<k1> inner, <k2> outer, view] chan result {
   outer.begin@market
   MenuWhere(inner, outer, box [trade] Gains(view, trade)).case {
     .chosen(_) (inner) outer => {
       let (view) inner = inner
-      outer(Tidied(view, notices))
+      outer(Tidied(view))
       outer.loop@market
     }
     .k(inner) outer => {
@@ -543,8 +528,8 @@ def Market = [<k1> inner, <k2> outer, view, notices] chan result {
 
 // Giving to a recipe: how many of each good, no more than it still needs. A good that can't be given
 // isn't asked about. Hands back the view the game shows afterwards (also sent on).
-dec Give : [<k1> Game.Give<k1>, <k2> dual Game.Give<k2>, Recipes.Recipe, Notices] (Game.View) (k1) dual k2
-def Give = [<k1> inner, <k2> outer, recipe, notices] chan result {
+dec Give : [<k1> Game.Give<k1>, <k2> dual Game.Give<k2>, Recipes.Recipe] (Game.View) (k1) dual k2
+def Give = [<k1> inner, <k2> outer, recipe] chan result {
   inner.begin@give
   inner.case {
     .amount inner => {
@@ -567,7 +552,7 @@ def Give = [<k1> inner, <k2> outer, recipe, notices] chan result {
       let (after) inner = inner
       outer(after)
       let (view) inner = inner
-      outer(Tidied(view, notices))
+      outer(Tidied(view))
       result(view)
       result(inner)
       result <> outer
@@ -577,8 +562,8 @@ def Give = [<k1> inner, <k2> outer, recipe, notices] chan result {
 
 // Marlon: giving is capped at what a recipe needs. The game shows the view after each service, which
 // tells what he has to work with.
-dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>, Game.View, Notices] (k1) dual k2
-def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
+dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>, Game.View] (k1) dual k2
+def Marlon = [<k1> inner, <k2> outer, view] chan result {
   outer.begin@marlon
   outer.case {
     .leave => {
@@ -592,7 +577,7 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
         .chosen(inner) outer => {
           let (inner) outer = Relay.Reveal(inner, outer)
           let (view) inner = inner
-          outer(Tidied(view, notices))
+          outer(Tidied(view))
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -608,7 +593,7 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
           let (inner) outer = Relay.Reveal(inner, outer)
           let (inner) outer = Relay.Reveal(inner, outer)
           let (view) inner = inner
-          outer(Tidied(view, notices))
+          outer(Tidied(view))
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -620,7 +605,7 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
       let inner = inner.give
       MenuWhere(inner, outer, box [_] .true!).case {
         .chosen(index) (inner) outer => {
-          let (view) (inner) outer = Give(inner, outer, Util.At(view.recipes, index, .unknown (0, 0)!), notices)
+          let (view) (inner) outer = Give(inner, outer, Util.At(view.recipes, index, .unknown (0, 0)!))
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -631,19 +616,19 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
   }
 }
 
-// Relay.Outcome, with the market and Marlon tidied (`notices`: for the views the market sends).
-dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>, Game.View, Notices] (k1) dual k2
-def Outcome = [<k1> inner, <k2> outer, view, notices] chan result {
+// Relay.Outcome, with the market and Marlon tidied.
+dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>, Game.View] (k1) dual k2
+def Outcome = [<k1> inner, <k2> outer, view] chan result {
   inner.case {
     .market inner => {
       outer.market
-      let (inner) outer = Market(inner, outer, view, notices)
+      let (inner) outer = Market(inner, outer, view)
       result(inner)
       result <> outer
     }
     .marlon inner => {
       outer.marlon
-      let (inner) outer = Marlon(inner, outer, view, notices)
+      let (inner) outer = Marlon(inner, outer, view)
       result(inner)
       result <> outer
     }
@@ -701,10 +686,9 @@ def Outcome = [<k1> inner, <k2> outer, view, notices] chan result {
 
 def Tidy = [game] chan outer {
   let game = game
-  let notices: Notices = .end!
   outer.begin@turn
   let (view) rest = game
-  outer(Tidied(view, notices))
+  outer(Tidied(view))
   rest.case {
     .won! => { outer.won! }
     .deadEnd! => { outer.deadEnd! }
@@ -722,45 +706,63 @@ def Tidy = [game] chan outer {
         }
         .act => {
           let (action) outer = PickLocal(Util.NonEmpty(Util.Append(view.actions, Extras(view)), .move view.pos), outer)
-          if List.Contains(view.actions, action) => {
+          let offered = List.Contains(view.actions, action)
+          let idle = if { offered => Idleness(view, action), else => ReasonOf(action) }
+          if idle is .none! => {
             let (_) outcome = Player.Choose(turn.act, box [b] b == action)
-            // Asking for something with nothing to offer is noted in the log.
-            let notices = if {
-              Idleness(view, action) is .some why => .item((List.Length(view.history), (view.turn, .nothingToDo why)!)!) notices,
-              else => notices,
-            }
-            let (game) outer = Outcome(outcome, outer, view, notices)
+            let (game) outer = Outcome(outcome, outer, view)
             outer.loop@turn
           }
-          // The game doesn't offer it: there is nothing to do there, and the log says so.
-          let notices = if {
-            ReasonOf(action) is .some why => .item((List.Length(view.history), (view.turn, .nothingToDo why)!)!) notices,
-            else => notices,
-          }
-          let game = (view) .turn turn
-          if action is .market _ => {
-            outer.market
-            outer.begin@market
-            let outer = NoMenu(outer)
-            outer.loop@turn
-          }
-          outer.marlon
-          outer.begin@marlon
-          outer.case {
-            .leave => {
+          // Nothing to do there: the game goes on from its state with a note in the history saying so.
+          let why = Util.OrElse(idle, .market!)
+          let (state) game = turn.save
+          let ! = Player.Quit(game)
+          let (view) rest = Game.Resume(State.Record(state, .nothingToDo why))
+          rest.case {
+            .won! => {
+              // (Not reached: a note doesn't end the game.)
+              outer.moved
+              let game = (view) .won!
               outer.loop@turn
             }
-            .revealDialect => {
-              let outer = NoMenu(outer)
-              outer.loop@marlon
+            .deadEnd! => {
+              outer.moved
+              let game = (view) .deadEnd!
+              outer.loop@turn
             }
-            .revealIngredients => {
-              let outer = NoMenu(outer)
-              outer.loop@marlon
-            }
-            .give => {
-              let outer = NoMenu(outer)
-              outer.loop@marlon
+            .turn turn => {
+              if offered => {
+                let (_) outcome = Player.Choose(turn.act, box [b] b == action)
+                let (game) outer = Outcome(outcome, outer, view)
+                outer.loop@turn
+              }
+              // The game doesn't offer it: empty menus, left at once.
+              let game = (view) .turn turn
+              if action is .market _ => {
+                outer.market
+                outer.begin@market
+                let outer = NoMenu(outer)
+                outer.loop@turn
+              }
+              outer.marlon
+              outer.begin@marlon
+              outer.case {
+                .leave => {
+                  outer.loop@turn
+                }
+                .revealDialect => {
+                  let outer = NoMenu(outer)
+                  outer.loop@marlon
+                }
+                .revealIngredients => {
+                  let outer = NoMenu(outer)
+                  outer.loop@marlon
+                }
+                .give => {
+                  let outer = NoMenu(outer)
+                  outer.loop@marlon
+                }
+              }
             }
           }
         }
