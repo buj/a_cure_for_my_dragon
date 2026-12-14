@@ -203,9 +203,9 @@ dec WantedSkillsUnsettled : [State] List<Types.Skill>
 def WantedSkillsUnsettled = [state] do {
   let character = State.Fields(state).character
   let missing: box [List<Types.Skill>] List<Types.Skill> = box [skills] List.Filter(skills, box [s] not Character.HasSkill(character, s))
-  let key: List<Types.Skill> = missing(*(.heftyPockets!, .spelunking!))
+  let key: List<Types.Skill> = missing(*(.swiftBoots!, .heftyPockets!, .spelunking!))
 } in if {
-  key == .end! => missing(*(.woodlandExplorer!, .negotiation!, .swiftBoots!)),
+  key == .end! => missing(*(.woodlandExplorer!, .negotiation!)),
   else => key,
 }
 
@@ -217,7 +217,7 @@ def Reserve = [state] do {
   let character = State.Fields(state).character
 } in if {
   Settled(state) => 0,
-  not Character.HasSkill(character, .heftyPockets!) or not Character.HasSkill(character, .spelunking!) => 2,
+  not Character.HasSkill(character, .swiftBoots!) or not Character.HasSkill(character, .heftyPockets!) or not Character.HasSkill(character, .spelunking!) => 2,
   else => 0,
 }
 
@@ -562,7 +562,7 @@ def SagePlan = [state, sage] do {
     else => needed,
   }
   // Without a key skill to learn here, the reserve isn't spent on translations.
-  let key = List.Any(*(.heftyPockets!, .spelunking!), box [k] skill == .some k)
+  let key = List.Any(*(.swiftBoots!, .heftyPockets!, .spelunking!), box [k] skill == .some k)
   let reserve = if { key => 0, else => Reserve(state) }
   let none: List<(Types.Dialect, Option<Types.Skill>)!> = .end!
   let (steps, _, _)! = List.ForEach((none, Rubies(state), skill)!, order, box [(steps, rubies, skill)!, d] if {
