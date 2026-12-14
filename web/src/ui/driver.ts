@@ -9,6 +9,7 @@ import {
   openMenu,
   openPick,
   randomSetUp,
+  readSetupView,
   readView,
   startReplay,
   step,
@@ -21,6 +22,7 @@ import {
   type Menu,
   type Merchant,
   type Pick,
+  type SetupView,
   type Reveal,
   type Sage,
   type Village,
@@ -28,6 +30,9 @@ import {
 } from "../engine/protocol";
 import type { Position, Recipe } from "../engine/model";
 import type { Bridge } from "./prompts";
+
+// What the game offers after a pick in the setup: the setup so far, and the next pick.
+type SetupRest = { receive(): [SetupView, Pick<Position, unknown>] };
 import {
   alchemyStr,
   artifactStr,
@@ -44,21 +49,28 @@ import {
 export async function play(program: ParProgram, seed: string, random: boolean, ui: Bridge): Promise<void> {
   const { world, setup } = await newGame(program, seed);
   ui.board(world);
-  if (random) {
-    const picks = await randomSetUp(program, seed);
-    const [, beehive] = await (await openPick(setup)).take(picks.start);
-    const [, lilyPond] = await (await openPick(beehive)).take(picks.beehive);
-    const [, farm] = await (await openPick(lilyPond)).take(picks.lilyPond);
-    const [, game] = await (await openPick(farm)).take(picks.mushroomFarm);
-    await playOn(game, ui);
-    return;
-  }
   // What the bot picks at each step of the setup: the bot's action (and letting it play) takes it.
   const bot = await botSetUp(program, seed);
-  const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).", bot.start);
-  const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).", bot.beehive);
-  const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).", bot.lilyPond);
-  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest).", bot.mushroomFarm), ui);
+  // What the player (or the random setup) picks at each step.
+  const chosen = random ? await randomSetUp(program, seed) : null;
+  const steps: Array<[string, Position]> = [
+    ["Choose your starting point (one of the banners).", bot.start],
+    ["Place the beehive 🍯 (on a mountain).", bot.beehive],
+    ["Place the lily pond 🌺 (on a lake).", bot.lilyPond],
+    ["Place the mushroom farm 🍄 (in a forest).", bot.mushroomFarm],
+  ];
+  const randomPick = chosen && [chosen.start, chosen.beehive, chosen.lilyPond, chosen.mushroomFarm];
+  // Each pick is shown on the board and in the log (the game says how the setup stands after it).
+  let pick: Pick<Position, unknown> = setup;
+  for (let i = 0; i < 4; i++) {
+    const [text, botPick] = steps[i]!;
+    const rest = randomPick ? await (await openPick(pick)).take(randomPick[i]!).then(([, k]) => k) : await pickPosition(ui, pick, text, botPick);
+    if (i === 3) return playOn(rest as Game, ui);
+    const [view, next] = (rest as SetupRest).receive();
+    const shown = await readSetupView(view);
+    ui.setup(shown.world, shown.history);
+    pick = next;
+  }
 }
 
 // Plays a recorded game again from event `from` on (from the last point at or before it where an action

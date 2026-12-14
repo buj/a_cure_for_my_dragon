@@ -117,8 +117,69 @@ export class Pick<A, K> extends Linear {
   }
 }
 
+// The game while it is being set up: the board as it is, and what has been chosen so far (the latest
+// first, like the history in the `View`).
+export function SetupView$(env: {  }): Cont<SetupView> {
+  return (h) => new SetupView(h, env);
+}
+
+export class SetupView extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  // Reads every field (each from its own copy of the shared record).
+  public async read(): Promise<{ history: D.HistoryEntry[]; world: World }> {
+    const h = this.use("SetupView.read");
+    const field = async (name: string) => {
+      const copy = h.duplicate();
+      copy.signal(name);
+      return await copy.data();
+    };
+    const record = {
+      history: D.list(D.historyEntry)(await field("history")),
+      world: D.world(await field("world")),
+    };
+    h.close();
+    return record;
+  }
+}
+
+export class SetupRestKRestKRestK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [SetupView, Pick<Position, K>] {
+    const h = this.use("SetupRestKRestKRestK.receive");
+    const first = SetupView$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: this.env.k })(h)];
+  }
+}
+
+export class SetupRestKRestK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [SetupView, Pick<Position, SetupRestKRestKRestK<K>>] {
+    const h = this.use("SetupRestKRestK.receive");
+    const first = SetupView$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: ((x: ParHandle) => new SetupRestKRestKRestK(x, this.env)) })(h)];
+  }
+}
+
+export class SetupRestK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [SetupView, Pick<Position, SetupRestKRestK<K>>] {
+    const h = this.use("SetupRestK.receive");
+    const first = SetupView$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: ((x: ParHandle) => new SetupRestKRestK(x, this.env)) })(h)];
+  }
+}
+
 // The board; then the starting hex (one of the three banners), and the hexes of the beehive,
-// the lily pond and the mushroom farm, in that order.
+// the lily pond and the mushroom farm, in that order. After each of the first three, the game shows
+// the setup so far (the world with what was chosen, and the history).
 export function Setup$<K>(env: { k: Cont<K> }): Cont<Setup<K>> {
   return (h) => new Setup(h, env);
 }
@@ -127,10 +188,10 @@ export class Setup<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public async receive(): Promise<[World, Pick<Position, Pick<Position, Pick<Position, Pick<Position, K>>>>]> {
+  public async receive(): Promise<[World, Pick<Position, SetupRestK<K>>]> {
     const h = this.use("Setup.receive");
     const value = D.world(await h.receiveData());
-    return [value, Pick$({ a: D.pos, k: Pick$({ a: D.pos, k: Pick$({ a: D.pos, k: Pick$({ a: D.pos, k: this.env.k }) }) }) })(h)];
+    return [value, Pick$({ a: D.pos, k: ((x: ParHandle) => new SetupRestK(x, this.env)) })(h)];
   }
 }
 

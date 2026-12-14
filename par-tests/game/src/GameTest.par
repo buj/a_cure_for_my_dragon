@@ -46,8 +46,13 @@ def TestSetupAndMove: [Test] ! = [test] do {
   let (world) setup = Game.NewGame("dragon")
   test.check("the board comes first", world == World.Default)
   let (home) setup = Player.Choose(setup, box [p] p == (-5, 0)!)
+  let (shown) setup = setup
+  test.check("the start is on the board and in the history", List.Length(shown.history) == 1 and World.Get(shown.world, (-5, 0)!) == .some (.plains!, .none!, .chosen!)!)
   let (honey) setup = Player.Choose(setup, box [p] p == (0, 5)!)
+  let (shown) setup = setup
+  test.check("the beehive too", World.Get(shown.world, (0, 5)!) == .some (.mountain!, .some .production .honey!, .no!)! and List.Length(shown.history) == 2)
   let (lily) setup = Player.Choose(setup, box [p] p == (4, 8)!)
+  let (_) setup = setup
   let (farm) game = Player.Choose(setup, box [p] p == (-8, 3)!)
   test.check("the chosen hexes", home == (-5, 0)! and honey == (0, 5)! and lily == (4, 8)! and farm == (-8, 3)!)
 

@@ -1,7 +1,7 @@
 // A small hand-written layer on top of the generated protocol mirror (protocol.gen.ts, from the Par
 // types by tools/protogen): choosing from picks and menus by value, reading the view into the UI's
 // model, and one step of the game at a time.
-import { gameView, type Raw } from "./data";
+import { gameView, type HistoryEntry, type Raw } from "./data";
 import type { GameView, Position, World } from "./model";
 import type { ParProgram } from "./par";
 import * as G from "./protocol.gen";
@@ -12,7 +12,8 @@ export * from "./protocol.gen";
 // bot at the player's side).
 export type Game = G.Play;
 export type Turn = G.AssistedRestTurn;
-export type Setup = G.Pick<Position, G.Pick<Position, G.Pick<Position, G.Pick<Position, Game>>>>;
+// The setup: pick the starting hex; after that and each of the next two picks, the game shows the setup so far.
+export type Setup = G.Pick<Position, G.SetupRestK<Game>>;
 export type CavePath<K> = G.CaveK<K>;
 
 // A saved game: the state a turn's `save` gave. The UI stores it without looking inside.
@@ -127,6 +128,13 @@ export async function step(game: Game): Promise<GameStep> {
 export async function newGame(program: ParProgram, seed: string): Promise<{ world: World; setup: Setup }> {
   const [world, setup] = await G.NewGame(program, seed).receive();
   return { world, setup };
+}
+
+// The setup so far, which the game shows after each pick: the board with what was chosen, and the history
+// (in the order it happened).
+export async function readSetupView(view: G.SetupView): Promise<{ world: World; history: HistoryEntry[] }> {
+  const { world, history } = await view.read();
+  return { world, history: [...history].reverse() };
 }
 
 // Replaying a recorded game: from the seed it began with and the state its history is taken from, at the

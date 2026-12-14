@@ -55,12 +55,15 @@ def SetUp = [<k> setup] do {
   let (options) walk = setup
   let start = Plan.ChooseStart(world, options)
   let (_) setup = Player.Take(options, walk, box [p] p == start)
+  let (_) setup = setup
   let (options) walk = setup
   let honey = Plan.ChooseSite(world, options)
   let (_) setup = Player.Take(options, walk, box [p] p == honey)
+  let (_) setup = setup
   let (options) walk = setup
   let lily = Plan.ChooseSite(world, options)
   let (_) setup = Player.Take(options, walk, box [p] p == lily)
+  let (_) setup = setup
   let (options) walk = setup
   let farm = Plan.ChooseSite(world, options)
   let (_) game = Player.Take(options, walk, box [p] p == farm)

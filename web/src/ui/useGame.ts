@@ -2,7 +2,7 @@
 // in localStorage (the state the game hands over, and which actions were the bot's, cut back on undo).
 // What happened in the game is in the log as the game's history says (see logText.ts).
 import React from "react";
-import type { Advice } from "../engine/data";
+import type { Advice, HistoryEntry } from "../engine/data";
 import type { GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
 import type { SavedState } from "../engine/protocol";
@@ -30,13 +30,15 @@ export type GameUi = {
   error: string | null;
   // The bot's advice for this turn, once asked for.
   hint: Advice | null;
+  // What the setup has so far (the history that is not in a view yet).
+  setupHistory: HistoryEntry[];
   // Whether a game is being played again.
   replaying: boolean;
   // Something to tell about (a replay that couldn't go through).
   note: string | null;
 };
 
-const empty: GameUi = { world: null, view: null, ask: null, bot: [], ended: null, error: null, hint: null, replaying: false, note: null };
+const empty: GameUi = { world: null, view: null, ask: null, bot: [], ended: null, error: null, hint: null, setupHistory: [], replaying: false, note: null };
 
 // How long the bot waits between actions when it plays on its own, so that each can be followed.
 const AUTOPLAY_DELAY_MS = 350;
@@ -81,6 +83,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     setUi({ ...empty, bot, replaying: start.kind === "replay" });
     const bridge: Bridge = {
       board: (world) => update((u) => ({ ...u, world })),
+      setup: (world, history) => update((u) => ({ ...u, world, setupHistory: history })),
       show: (view) => {
         historyLength = view.history.length;
         // (After an undo, the states from the undone part are another game's.)
@@ -180,7 +183,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     return () => clearTimeout(timer);
   }, [autoplay, ask, ui.ended, ui.error]);
   // The log as shown: the game's history, with the log's own lines among it.
-  const log: LogRow[] = React.useMemo(() => buildLog(ui.bot, ui.view?.history ?? []), [ui.bot, ui.view]);
+  const log: LogRow[] = React.useMemo(() => buildLog(ui.bot, ui.view?.history ?? ui.setupHistory), [ui.bot, ui.view, ui.setupHistory]);
   // Plays the rest of a replay without pauses.
   const skipReplay = () => {
     skipping.current = true;

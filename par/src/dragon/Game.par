@@ -97,8 +97,16 @@ export {
   type NewGame = [String] Setup<Game>
 
   // The board; then the starting hex (one of the three banners), and the hexes of the beehive,
-  // the lily pond and the mushroom farm, in that order.
-  type Setup<k> = (World) Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, Pick<Types.Pos, k>>>>
+  // the lily pond and the mushroom farm, in that order. After each of the first three, the game shows
+  // the setup so far (the world with what was chosen, and the history).
+  type Setup<k> = (World) Pick<Types.Pos, (SetupView) Pick<Types.Pos, (SetupView) Pick<Types.Pos, (SetupView) Pick<Types.Pos, k>>>>
+
+  // The game while it is being set up: the board as it is, and what has been chosen so far (the latest
+  // first, like the history in the `View`).
+  type SetupView = box choice {
+    .world => World,
+    .history => List<History.Entry>,
+  }
 
   // One step of the game at a time: the view, then the game is either over, or offers the turn.
   type Game = iterative@turn (View) either {
@@ -225,12 +233,25 @@ def NewGame = [seed] chan player {
 def SetUp = [seed, <k> player] chan result {
   let world = World.Default
   player(world)
+  let rng = Rng.FromSeed(seed)
   let (home) player = PickFrom(Util.NonEmpty(Rules.StartCandidates(world), (0, 0)!), player)
+  let state = Rules.Start(world, home, rng)
+  player(SetupViewOf(state))
   let (honey) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .honey!), (0, 0)!), player)
+  let state = Rules.Place(state, .honey!, honey)
+  player(SetupViewOf(state))
   let (waterlily) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .waterlily!), (0, 0)!), player)
+  let state = Rules.Place(state, .waterlily!, waterlily)
+  player(SetupViewOf(state))
   let (mushroom) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .mushroom!), (0, 0)!), player)
-  result(Rules.Setup(world, home, honey, waterlily, mushroom, Rng.FromSeed(seed)))
+  result(Rules.Place(state, .mushroom!, mushroom))
   result <> player
+}
+
+dec SetupViewOf : [State] SetupView
+def SetupViewOf = [state] let fields = State.Fields(state) in box case {
+  .world => fields.world,
+  .history => fields.history,
 }
 
 def Resume = [state] chan player {

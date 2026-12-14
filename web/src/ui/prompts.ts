@@ -1,5 +1,5 @@
 // What the game is currently waiting for from the player, as the UI sees it.
-import type { Action, Advice } from "../engine/data";
+import type { Action, Advice, HistoryEntry } from "../engine/data";
 import type { GameView, Position, World } from "../engine/model";
 import type { SavedState } from "../engine/protocol";
 
@@ -41,6 +41,8 @@ export type Ask =
 // How the driver talks to the UI.
 export interface Bridge {
   board(world: World): void;
+  // The setup so far (after a pick): the board with what was chosen, and the history.
+  setup(world: World, history: HistoryEntry[]): void;
   show(view: GameView): void;
   // The bot's action begins here (what it wrote in the history is marked in the log).
   botActs(): void;

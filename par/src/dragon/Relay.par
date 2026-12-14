@@ -129,8 +129,14 @@ def Setup = [<k1> inner, <k2> outer] chan result {
   let (x1) inner = inner
   outer(x1)
   let (inner) outer = Pick(inner, outer)
+  let (x2) inner = inner
+  outer(x2)
   let (inner) outer = Pick(inner, outer)
+  let (x3) inner = inner
+  outer(x3)
   let (inner) outer = Pick(inner, outer)
+  let (x4) inner = inner
+  outer(x4)
   let (inner) outer = Pick(inner, outer)
   result(inner)
   result <> outer
