@@ -1,7 +1,7 @@
 // A small hand-written layer on top of the generated protocol mirror (protocol.gen.ts, from the Par
 // types by tools/protogen): choosing from picks and menus by value, reading the view into the UI's
 // model, and one step of the game at a time.
-import { gameView, type Raw } from "./data";
+import { gameView, type HistoryEntry, type Raw } from "./data";
 import type { GameView, Position, World } from "./model";
 import type { ParProgram } from "./par";
 import * as G from "./protocol.gen";
@@ -12,7 +12,8 @@ export * from "./protocol.gen";
 // bot at the player's side).
 export type Game = G.Play;
 export type Turn = G.AssistedRestTurn;
-export type Setup = G.Pick<Position, G.Pick<Position, G.Pick<Position, G.Pick<Position, Game>>>>;
+// The setup: pick the starting hex; after that and each of the next two picks, the game shows the setup so far.
+export type Setup = G.Pick<Position, G.SetupRestK<Game>>;
 export type CavePath<K> = G.CaveK<K>;
 
 // A saved game: the state a turn's `save` gave. The UI stores it without looking inside.
@@ -129,6 +130,13 @@ export async function newGame(program: ParProgram, seed: string): Promise<{ worl
   return { world, setup };
 }
 
+// The setup so far, which the game shows after each pick: the board with what was chosen, and the history
+// (in the order it happened).
+export async function readSetupView(view: G.SetupView): Promise<{ world: World; history: HistoryEntry[] }> {
+  const { world, history } = await view.read();
+  return { world, history: [...history].reverse() };
+}
+
 // Replaying a recorded game: from the seed it began with and the state its history is taken from, at the
 // last point at or before event `from` where an action had just been completed. With `snapshot`, a state
 // the game went through before, the events before it are not played again. Either the history doesn't make
@@ -146,9 +154,15 @@ export async function startReplay(
   return { kind: "running", running: started.rest };
 }
 
-// A new game that the bot sets up.
-export function botSetUp(program: ParProgram, seed: string): Game {
-  return G.BotSetUp(program, seed);
+// A random setup from the seed (the same seed gives the same one): the same four positions.
+export function randomSetUp(program: ParProgram, seed: string) {
+  return G.RandomSetUp(program, seed).read();
+}
+
+// What the bot would pick in the setup: the starting hex, then the hexes of the beehive, the lily pond and
+// the mushroom farm.
+export function botSetUp(program: ParProgram, seed: string) {
+  return G.BotSetUp(program, seed).read();
 }
 
 export function load(program: ParProgram, state: SavedState): Game {

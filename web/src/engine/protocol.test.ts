@@ -5,10 +5,13 @@ import type { Action } from "./data";
 import { Position } from "./model";
 import { loadProgramSync, type ParProgram } from "./par";
 import {
+  botSetUp,
   load,
   newGame,
   openMenu,
   openPick,
+  randomSetUp,
+  readSetupView,
   readView,
   sandbox,
   step,
@@ -22,6 +25,7 @@ import {
   type Pick,
   type Reveal,
   type Sage,
+  type SetupView,
 } from "./protocol";
 
 let program: ParProgram;
@@ -33,9 +37,53 @@ beforeAll(() => {
   );
 });
 
+// After a pick in the setup, the game shows the setup so far, and then offers the next pick.
+const afterPick = <P>(rest: { receive(): [SetupView, P] }): P => rest.receive()[1];
+
 const at = (x: number, y: number) => (p: Position) => Position.equal(p, { x, y });
 
 describe("a scripted session", () => {
+  it("draws a random setup from the seed", async () => {
+    const a = await randomSetUp(program, "random seed");
+    expect(await randomSetUp(program, "random seed")).toEqual(a);
+    const { setup } = await newGame(program, "random seed");
+    const home = await openPick(setup);
+    expect(home.options.some((p) => Position.equal(p, a.start))).toBe(true);
+    const starts = await Promise.all(["a", "b", "c", "d", "e", "f", "g", "h"].map(async (s) => (await randomSetUp(program, s)).start));
+    expect(new Set(starts.map((p) => `${p.x},${p.y}`)).size).toBeGreaterThan(1);
+  });
+
+  it("shows the setup so far after each pick", async () => {
+    const { world, setup } = await newGame(program, "shown");
+    const [, afterStart] = await (await openPick(setup)).choose(at(-5, 0));
+    const [view, beehive] = afterStart.receive();
+    const first = await readSetupView(view);
+    expect(first.history).toHaveLength(1);
+    expect(first.world.get({ x: -5, y: 0 })).not.toEqual(world.get({ x: -5, y: 0 }));
+    const [, afterBeehive] = await (await openPick(beehive)).choose(at(0, 5));
+    const second = await readSetupView(afterBeehive.receive()[0]);
+    expect(second.history).toHaveLength(2);
+    expect(second.history[0]!.event.kind).toBe("start");
+  });
+
+  it("takes the bot's setup choices, one step at a time", async () => {
+    const picks = await botSetUp(program, "any seed");
+    const { setup } = await newGame(program, "any seed");
+    const home = await openPick(setup);
+    expect(home.options.some((p) => Position.equal(p, picks.start))).toBe(true);
+    const [, beehiveSetup] = await home.take(picks.start);
+    const beehive = await openPick(afterPick(beehiveSetup));
+    expect(beehive.options.some((p) => Position.equal(p, picks.beehive))).toBe(true);
+    const [, lilySetup] = await beehive.take(picks.beehive);
+    const lily = await openPick(afterPick(lilySetup));
+    expect(lily.options.some((p) => Position.equal(p, picks.lilyPond))).toBe(true);
+    const [, farmSetup] = await lily.take(picks.lilyPond);
+    const farm = await openPick(afterPick(farmSetup));
+    expect(farm.options.some((p) => Position.equal(p, picks.mushroomFarm))).toBe(true);
+    const [, game] = await farm.take(picks.mushroomFarm);
+    expect((await readView((await step(game)).view)).pos).toEqual(picks.start);
+  });
+
   it("sets up and moves", async () => {
     const { world, setup } = await newGame(program, "dragon");
     expect(world.listHexes()).toHaveLength(217);
@@ -43,11 +91,11 @@ describe("a scripted session", () => {
     const home = await openPick(setup);
     expect(home.options).toHaveLength(3);
     const [, beehiveSetup] = await home.choose(at(-5, 0));
-    const beehive = await openPick(beehiveSetup);
+    const beehive = await openPick(afterPick(beehiveSetup));
     expect(beehive.options).toHaveLength(4);
     const [, lilySetup] = await beehive.choose(at(0, 5));
-    const [, farmSetup] = await (await openPick(lilySetup)).choose(at(4, 8));
-    const farm = await openPick(farmSetup);
+    const [, farmSetup] = await (await openPick(afterPick(lilySetup))).choose(at(4, 8));
+    const farm = await openPick(afterPick(farmSetup));
     expect(farm.options).toHaveLength(12);
     const [, game] = await farm.choose(at(-8, 3));
 
@@ -86,10 +134,10 @@ describe("a scripted session", () => {
 describe("undo, saving and loading", () => {
   it("undoes a move, and a saved game loads where it was", async () => {
     const { setup } = await newGame(program, "undo");
-    const [, b] = await (await openPick(setup)).choose(at(-5, 0));
-    const [, l] = await (await openPick(b)).choose(at(0, 5));
-    const [, f] = await (await openPick(l)).choose(at(4, 8));
-    const [, game] = await (await openPick(f)).choose(at(-8, 3));
+    const [, b0] = await (await openPick(setup)).choose(at(-5, 0));
+    const [, l] = await (await openPick(afterPick(b0))).choose(at(0, 5));
+    const [, f] = await (await openPick(afterPick(l))).choose(at(4, 8));
+    const [, game] = await (await openPick(afterPick(f))).choose(at(-8, 3));
 
     const move = async (g: Game, x: number, y: number): Promise<Game> => {
       const s = await step(g);
@@ -286,9 +334,9 @@ class RandomPlayer {
     } else {
       const { setup } = await newGame(program, seed);
       const beehive = await this.pick(setup);
-      const lily = await this.pick(beehive);
-      const farm = await this.pick(lily);
-      game = await this.pick(farm);
+      const lily = await this.pick(afterPick(beehive));
+      const farm = await this.pick(afterPick(lily));
+      game = await this.pick(afterPick(farm));
     }
     for (let i = 0; i < steps; i++) {
       const s = await step(game);

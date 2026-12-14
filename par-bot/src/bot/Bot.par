@@ -16,6 +16,7 @@ import {
   @rules/dragon/State
   @rules/dragon/Types
   @rules/dragon/Util
+  @rules/dragon/World
   @game/dragon/Game
   @game/dragon/Player
   bot/Plan
@@ -27,6 +28,16 @@ export {
 
   // Plays the setup.
   dec SetUp : [<k> Game.Setup<k>] k
+
+  // What the setup picks: the starting hex and the hexes of the beehive, the lily pond and the mushroom
+  // farm (the choices `SetUp` makes, on their own, for a UI that plays the setup one step at a time).
+  type SetUpPicks = box choice {
+    .start => Types.Pos,
+    .beehive => Types.Pos,
+    .lilyPond => Types.Pos,
+    .mushroomFarm => Types.Pos,
+  }
+  dec SetUpChoices : [World.World] SetUpPicks
 
   // Takes an action from the turn's pick, and plays out what follows. (What happens is in the game's
   // history, like anything a player does.)
@@ -44,16 +55,26 @@ def SetUp = [<k> setup] do {
   let (options) walk = setup
   let start = Plan.ChooseStart(world, options)
   let (_) setup = Player.Take(options, walk, box [p] p == start)
+  let (_) setup = setup
   let (options) walk = setup
   let honey = Plan.ChooseSite(world, options)
   let (_) setup = Player.Take(options, walk, box [p] p == honey)
+  let (_) setup = setup
   let (options) walk = setup
   let lily = Plan.ChooseSite(world, options)
   let (_) setup = Player.Take(options, walk, box [p] p == lily)
+  let (_) setup = setup
   let (options) walk = setup
   let farm = Plan.ChooseSite(world, options)
   let (_) game = Player.Take(options, walk, box [p] p == farm)
 } in game
+
+def SetUpChoices = [world] box case {
+  .start => Plan.ChooseStart(world, Rules.StartCandidates(world)),
+  .beehive => Plan.ChooseSite(world, Rules.BuildingSites(world, .honey!)),
+  .lilyPond => Plan.ChooseSite(world, Rules.BuildingSites(world, .waterlily!)),
+  .mushroomFarm => Plan.ChooseSite(world, Rules.BuildingSites(world, .mushroom!)),
+}
 
 def Act = [state, action, <k> pick] do {
   let (_) outcome = Player.Choose(pick, box [a] a == action)

@@ -32,11 +32,20 @@ export function NewGame(program: ParProgram, value: string): Setup<Play> {
   return Setup$({ k: Play$({  }) })(h);
 }
 
-// A new game that the bot sets up.
-export function BotSetUp(program: ParProgram, value: string): Play {
+// What the bot picks in the setup: the starting hex, then the hexes of the beehive, the lily pond and
+// the mushroom farm. (The bot's choices don't depend on the seed; the UI plays them one at a time.)
+export function BotSetUp(program: ParProgram, value: string): SetUpPicks {
   const h = program.start("dragon/Main.BotSetUp");
   h.send().provideData(D.encodeString(value));
-  return Play$({  })(h);
+  return SetUpPicks$({  })(h);
+}
+
+// A random setup, from the seed (the same seed gives the same setup): the starting hex, then the hexes
+// of the beehive, the lily pond and the mushroom farm, each drawn from the hexes the game offers.
+export function RandomSetUp(program: ParProgram, value: string): SetUpPicks {
+  const h = program.start("dragon/Main.RandomSetUp");
+  h.send().provideData(D.encodeString(value));
+  return SetUpPicks$({  })(h);
 }
 
 // Continues a saved game (a state from `.save`).
@@ -117,8 +126,69 @@ export class Pick<A, K> extends Linear {
   }
 }
 
+// The game while it is being set up: the board as it is, and what has been chosen so far (the latest
+// first, like the history in the `View`).
+export function SetupView$(env: {  }): Cont<SetupView> {
+  return (h) => new SetupView(h, env);
+}
+
+export class SetupView extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  // Reads every field (each from its own copy of the shared record).
+  public async read(): Promise<{ history: D.HistoryEntry[]; world: World }> {
+    const h = this.use("SetupView.read");
+    const field = async (name: string) => {
+      const copy = h.duplicate();
+      copy.signal(name);
+      return await copy.data();
+    };
+    const record = {
+      history: D.list(D.historyEntry)(await field("history")),
+      world: D.world(await field("world")),
+    };
+    h.close();
+    return record;
+  }
+}
+
+export class SetupRestKRestKRestK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [SetupView, Pick<Position, K>] {
+    const h = this.use("SetupRestKRestKRestK.receive");
+    const first = SetupView$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: this.env.k })(h)];
+  }
+}
+
+export class SetupRestKRestK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [SetupView, Pick<Position, SetupRestKRestKRestK<K>>] {
+    const h = this.use("SetupRestKRestK.receive");
+    const first = SetupView$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: ((x: ParHandle) => new SetupRestKRestKRestK(x, this.env)) })(h)];
+  }
+}
+
+export class SetupRestK<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [SetupView, Pick<Position, SetupRestKRestK<K>>] {
+    const h = this.use("SetupRestK.receive");
+    const first = SetupView$({  })(h.receive());
+    return [first, Pick$({ a: D.pos, k: ((x: ParHandle) => new SetupRestKRestK(x, this.env)) })(h)];
+  }
+}
+
 // The board; then the starting hex (one of the three banners), and the hexes of the beehive,
-// the lily pond and the mushroom farm, in that order.
+// the lily pond and the mushroom farm, in that order. After each of the first three, the game shows
+// the setup so far (the world with what was chosen, and the history).
 export function Setup$<K>(env: { k: Cont<K> }): Cont<Setup<K>> {
   return (h) => new Setup(h, env);
 }
@@ -127,10 +197,10 @@ export class Setup<K> extends Linear {
   public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
     super(h);
   }
-  public async receive(): Promise<[World, Pick<Position, Pick<Position, Pick<Position, Pick<Position, K>>>>]> {
+  public async receive(): Promise<[World, Pick<Position, SetupRestK<K>>]> {
     const h = this.use("Setup.receive");
     const value = D.world(await h.receiveData());
-    return [value, Pick$({ a: D.pos, k: Pick$({ a: D.pos, k: Pick$({ a: D.pos, k: Pick$({ a: D.pos, k: this.env.k }) }) }) })(h)];
+    return [value, Pick$({ a: D.pos, k: ((x: ParHandle) => new SetupRestK(x, this.env)) })(h)];
   }
 }
 
@@ -652,6 +722,35 @@ export class Assisted extends Linear {
 export interface Play extends Assisted {}
 export function Play$(env: {  }): Cont<Play> {
   return (h) => Assisted$({  })(h);
+}
+
+// What the setup picks: the starting hex and the hexes of the beehive, the lily pond and the mushroom
+// farm (the choices `SetUp` makes, on their own, for a UI that plays the setup one step at a time).
+export function SetUpPicks$(env: {  }): Cont<SetUpPicks> {
+  return (h) => new SetUpPicks(h, env);
+}
+
+export class SetUpPicks extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  // Reads every field (each from its own copy of the shared record).
+  public async read(): Promise<{ beehive: Position; lilyPond: Position; mushroomFarm: Position; start: Position }> {
+    const h = this.use("SetUpPicks.read");
+    const field = async (name: string) => {
+      const copy = h.duplicate();
+      copy.signal(name);
+      return await copy.data();
+    };
+    const record = {
+      beehive: D.pos(await field("beehive")),
+      lilyPond: D.pos(await field("lilyPond")),
+      mushroomFarm: D.pos(await field("mushroomFarm")),
+      start: D.pos(await field("start")),
+    };
+    h.close();
+    return record;
+  }
 }
 
 export class RunningRestRestMore extends Linear {

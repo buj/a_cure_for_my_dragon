@@ -48,10 +48,10 @@ const t0 = Date.now();
 await page.goto(url);
 await page.getByText("☰ Game").waitFor();
 await openMenu();
-await page.getByRole("button", { name: "Start game with specified random seed" }).and(page.locator(":enabled")).waitFor({ timeout: 30000 });
+await page.getByRole("button", { name: "Start game" }).and(page.locator(":enabled")).waitFor({ timeout: 30000 });
 console.log(`loaded in ${Date.now() - t0} ms`);
 await page.fill("#seedInput", "e2e");
-await page.getByRole("button", { name: "Start game with specified random seed" }).click();
+await page.getByRole("button", { name: "Start game" }).click();
 
 await expectText("Choose your starting point");
 await press(-5, 0);

@@ -31,6 +31,10 @@ export {
   // Where the initial building producing `resource` may stand: empty mountain (honey),
   // lake (waterlily) or forest (mushroom) hexes.
   dec BuildingSites : [World, Types.Resource] List<Types.Pos>
+  // The setup, one step at a time: a new game at the chosen start, and then each of the honey, waterlily
+  // and mushroom buildings placed.
+  dec Start : [World, Types.Pos, Rng] State
+  dec Place : [State, Types.Resource, Types.Pos] State
   // A new game: the chosen start, and the honey, waterlily and mushroom buildings.
   dec Setup : [World, Types.Pos, Types.Pos, Types.Pos, Types.Pos, Rng] State
 
@@ -127,17 +131,17 @@ def BuildingSites = [world, resource] World.Positions(world, box [cell] if {
   else => .false!,
 })
 
+def Start = [world, start, rng] State.Record(State.New(MarkHome(world, start), start, rng), .start start)
+
+def Place = [state, resource, pos] do {
+  let fields = State.Fields(state)
+} in State.Record(fields.setWorld(PlaceBuilding(fields.world, pos, resource)).state, .placed(resource, pos)!)
+
 def Setup = [world, start, honey, waterlily, mushroom, rng] do {
-  let world = MarkHome(world, start)
-  let world = PlaceBuilding(world, honey, .honey!)
-  let world = PlaceBuilding(world, waterlily, .waterlily!)
-  let world = PlaceBuilding(world, mushroom, .mushroom!)
-} in do {
-  let state = State.New(world, start, rng)
-  let state = State.Record(state, .start start)
-  let state = State.Record(state, .placed(.honey!, honey)!)
-  let state = State.Record(state, .placed(.waterlily!, waterlily)!)
-} in State.Record(state, .placed(.mushroom!, mushroom)!)
+  let state = Start(world, start, rng)
+  let state = Place(state, .honey!, honey)
+  let state = Place(state, .waterlily!, waterlily)
+} in Place(state, .mushroom!, mushroom)
 
 dec MarkHome : [World, Types.Pos] World
 def MarkHome = [world, pos] World.Get(world, pos).case {

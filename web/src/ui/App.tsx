@@ -18,11 +18,16 @@ const actionPos = (a: Action) => a.pos;
 
 const TOOLTIPS_KEY = "dragon.tooltips";
 
+// A fresh seed, for the seed box of the game menu.
+const randomSeed = () => `${Math.floor(Math.random() * 1_000_000_000)}`;
+
 export default function App() {
   const [program, setProgram] = React.useState<ParProgram | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
-  const [seedInput, setSeedInput] = React.useState("rng seed");
+  const [seedInput, setSeedInput] = React.useState(randomSeed);
+  // Whether a new game's setup (the start and the three buildings) is drawn from the seed.
+  const [randomStart, setRandomStart] = React.useState(false);
   React.useEffect(() => {
     loadProgram(pvmUrl).then(
       (p) => {
@@ -44,10 +49,10 @@ export default function App() {
   const [menuOpen, setMenuOpen] = React.useState(false);
   // The seed of the game being played, shown in the status (unknown for games saved before it was kept).
   const [gameSeed, setGameSeed] = React.useState<string | undefined>(undefined);
-  const begin = (kind: "new" | "bot", seed: string) => {
+  const begin = (seed: string, random: boolean) => {
     setGameSeed(seed);
     setMenuOpen(false);
-    setStart((s) => ({ kind, seed, n: (s?.n ?? 0) + 1 }));
+    setStart((s) => ({ kind: "new", seed, random, n: (s?.n ?? 0) + 1 }));
   };
   // Whether the rules tooltips show (a setting in the menu, kept between visits).
   const [tooltips, setTooltips] = React.useState(() => localStorage.getItem(TOOLTIPS_KEY) !== "off");
@@ -94,31 +99,28 @@ export default function App() {
     <div className={tooltips ? "app" : "app noTooltips"} style={{ display: "flex", flexDirection: "column" }}>
       <div className="controlPanel">
         <div style={{ position: "relative" }}>
-          <button onClick={() => setMenuOpen((open) => !open)} aria-expanded={menuOpen}>
+          <button
+            onClick={() => {
+              // Each time the menu is opened the seed box gets a new random seed (so that a game started
+              // without touching it is a random one).
+              if (!menuOpen) setSeedInput(randomSeed());
+              setMenuOpen(!menuOpen);
+            }}
+            aria-expanded={menuOpen}
+          >
             ☰ Game {menuOpen ? "▴" : "▾"}
           </button>
           {/* Collapsed, the menu stays mounted (hidden), so its inputs keep their state. */}
           <div className="menu" data-testid="menu" hidden={!menuOpen}>
             <div>
               <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
-              <button disabled={program === null} onClick={() => begin("new", seedInput)}>
-                Start game with specified random seed
+              <button disabled={program === null} onClick={() => begin(seedInput, randomStart)}>
+                Start game
               </button>
             </div>
             <div>
-              <button
-                disabled={program === null}
-                onClick={() => {
-                  const seed = `${Math.floor(Math.random() * 1_000_000_000)}`;
-                  setSeedInput(seed);
-                  begin("new", seed);
-                }}
-              >
-                Start game with random random seed
-              </button>
-              <button disabled={program === null} onClick={() => begin("bot", seedInput)}>
-                Let the bot set up a game
-              </button>
+              <input id="randomStart" type="checkbox" checked={randomStart} onChange={(e) => setRandomStart(e.target.checked)} />
+              <label htmlFor="randomStart">random start</label>
             </div>
             <div>
               <input
@@ -184,7 +186,7 @@ export default function App() {
           <button disabled={!game.atTurn || game.autoplay} onClick={game.askHint}>
             💡 Hint
           </button>
-          <button disabled={!game.atTurn || game.autoplay} onClick={game.botStep}>
+          <button disabled={!game.botCanAct || game.autoplay} onClick={game.botStep}>
             🤖 Bot: play one action
           </button>
           <button disabled={!game.canUndo} onClick={game.undo}>
