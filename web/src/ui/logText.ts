@@ -100,6 +100,12 @@ function eventLines(e: HistoryEvent): string[] {
       return [`🎲 The chest held the ${artifactStr(e.artifact)}.`];
     case "emptyChest":
       return ["The chest is empty: you have every artifact already."];
+    case "nothingToDo":
+      return [
+        e.why === "market"
+          ? "The market has nothing to offer: no trade would gain anything, there is no room for what you would get."
+          : "Marlon has nothing to do for you: no recipe you can pay to reveal, and none you hold ingredients for.",
+      ];
     case "leftCave":
       return [ask("Leave the cave: where do you come out?", posStr(e.to))];
     case "portal":

@@ -53,6 +53,17 @@ export {
     .leftCave(Types.Pos, Types.Pos)!,
     // Used a portal: (the portal, where the player came out).
     .portal(Types.Pos, Types.Pos)!,
+    // The player asked for an interaction that had nothing to offer, and why. Never written by the rules: a
+    // session transformer (Tidy) adds it to the history in the view, so it is not kept in the state.
+    .nothingToDo Idle,
+  }
+
+  // Why an interaction had nothing to offer.
+  type Idle = either {
+    // The market: no trade would gain anything (all that is gained would be thrown away, there is no room).
+    .market!,
+    // Marlon: no recipe to pay for a dialect or for ingredients, and no ingredient to give.
+    .marlon!,
   }
 
   // A result of the dice, as the Golden Die offered it for a second roll.

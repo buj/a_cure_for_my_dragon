@@ -19,7 +19,13 @@ keeping or rerolling dice, and quitting.
 **Session transformers** wrap the game and serve a richer one (`src/dragon/Transformers.par`):
 - `AutoCollect` collects at an adjacent production building by itself when there's room, and adds
   `.autoCollect(on)`.
-- `Undoable` wraps AutoCollect. It remembers the state before each of the player's actions, and adds
+- `Tidy` serves the same game with the options that do nothing left out (the same protocol, so it goes
+  under the others): market trades whose gain would all be thrown away for lack of room; when giving to
+  Marlon, more of an ingredient than the recipe still needs, ingredients that can't be given (they aren't
+  asked about at all). Marlon and the market are still offered when
+  they have nothing to do; asking for one adds a `.nothingToDo` entry (with the reason) to the view's
+  history. The game's own definition still allows all of these.
+- `Undoable` wraps AutoCollect (and puts Tidy under it). It remembers the state before each of the player's actions, and adds
   `.undo` (also after the game ended). An automatic collect is never an undo step of its own.
 
 They forward everything they don't change through `src/dragon/Relay.par`: one relay per sub-protocol,

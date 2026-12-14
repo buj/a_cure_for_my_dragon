@@ -191,3 +191,24 @@ def TestAStateFromAnotherGameIsRefused: [Test] ! = [test] do {
     }
   }
 } in !
+
+def TestReplayWithANoteInTheHistory: [Test] ! = [test] do {
+  // A note Tidy wrote (nothing to do at the market), between a move and a village visit.
+  let state = Step(Base, box [a] a == .move (-3, 0)!)
+  let state = State.Record(state, .nothingToDo .market!)
+  let state = Step(state, box [a] a == .village (-2, 0)!)
+  let state = Step(state, box [a] a == .move (-4, 1)!)
+  Replay.Start("replay", state, 0).case {
+    .diverged(_)! => { test.check("a replay", .false!) }
+    .running game => {
+      Drive(game).case {
+        .done(after, steps)! => {
+          test.check("it ends in the state the history was taken from", after == state)
+          test.check("a unit for each event after the setup", steps == List.Length(State.Fields(state).history) - 4)
+        }
+        .diverged _ => { test.check("it holds together", .false!) }
+        .gaveUp! => { test.check("it ends", .false!) }
+      }
+    }
+  }
+} in !

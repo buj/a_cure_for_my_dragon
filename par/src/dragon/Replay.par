@@ -70,6 +70,8 @@ export {
     .village Types.Pos,
     .cave Types.Pos,
     .portal Types.Pos,
+    // Not an action: a note the session transformer Tidy put in the history (nothing was to be done).
+    .idle History.Idle,
   }
 
   // What it chose inside the action. Lists of bools: for each die roll the Golden Die offered, whether
@@ -169,6 +171,7 @@ def Decode = [events] do {
     .emptyChest! => .none!,
     .goldenDie _ => .none!,
     .leftCave _ => .none!,
+    .nothingToDo why => .some (.idle why, .nothing!, rolls + 1)!,
     .won! => .none!,
     .deadEnd! => .none!,
     .moved p => .some (.move p, .nothing!, rolls + 1)!,
@@ -227,6 +230,7 @@ def Matches = [wanted, action] wanted.case {
   .village p => action == .village p,
   .cave p => action == .cave p,
   .portal p => action == .portal p,
+  .idle _ => .false!,
 }
 
 // A die roll, answered as the player did: the Golden Die's offer is taken up (or not) as recorded.
@@ -391,7 +395,19 @@ def Wrote = [state, events] List.Take(State.Fields(state).history, List.Length(e
 // Plays one unit on the plain game, as a player would; the state after it, if the game wrote the very
 // events the unit was made from.
 dec Perform : [State, List<History.Entry>, Wanted, Plan, Nat] Option<State>
-def Perform = [state, events, wanted, plan, count] do {
+def Perform = [state, events, wanted, plan, count] if {
+  // A note is written again as it is.
+  wanted is .idle why => do {
+    let next = State.Record(state, .nothingToDo why)
+  } in if {
+    Wrote(next, List.Take(events, count)) => .some next,
+    else => .none!,
+  },
+  else => Play1(state, events, wanted, plan, count),
+}
+
+dec Play1 : [State, List<History.Entry>, Wanted, Plan, Nat] Option<State>
+def Play1 = [state, events, wanted, plan, count] do {
   let (view) rest = Game.Resume(state)
 } in rest.case {
   .won! => .none!,
