@@ -45,7 +45,14 @@ async function openMenu() {
 }
 
 const t0 = Date.now();
+// The log is collapsed by default; the tests read all of it.
+const expandLog = async (p) => {
+  const t = p.getByTestId("log-toggle");
+  await t.waitFor();
+  if ((await t.getAttribute("aria-expanded")) === "false") await t.click();
+};
 await page.goto(url);
+await expandLog(page);
 await page.getByText("☰ Game").waitFor();
 await openMenu();
 await page.getByRole("button", { name: "Start game" }).and(page.locator(":enabled")).waitFor({ timeout: 30000 });
@@ -96,6 +103,7 @@ if ((await logText()).includes("has the page")) {
 
 // Reload: the saved game carries on at turn 2, with its log.
 await page.reload();
+await expandLog(page);
 await page.getByTestId("status").getByText('turn 2 · seed "e2e"', { exact: true }).waitFor({ timeout: 30000 });
 await expectText("Turn 2");
 await expectText("❓ Choose your starting point (one of the banners). ➜ (-5, 0)");

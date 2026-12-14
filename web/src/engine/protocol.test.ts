@@ -222,7 +222,7 @@ class RandomPlayer {
       const r = await this.menu(m, i >= 2 ? 1 : 0.3);
       if ("left" in r) return r.left;
       this.note("traded");
-      m = r.chosen;
+      m = r.chosen.receive()[1];
     }
   }
 
@@ -231,7 +231,7 @@ class RandomPlayer {
       const r = await this.menu(m, i >= 2 ? 1 : 0.3);
       if ("left" in r) return r.left;
       this.note("swapped");
-      m = r.chosen;
+      m = r.chosen.receive()[1];
     }
   }
 
