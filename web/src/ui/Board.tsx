@@ -356,10 +356,6 @@ export default function Board(props: {
       )}
     </svg>
     </div>
-    <div className="boardZoom">
-      <button aria-label="Zoom the board in" onClick={() => zoomTo(zoom * 1.5)} disabled={zoom >= maxZoom}>＋</button>
-      <button aria-label="Zoom the board out" onClick={() => zoomTo(zoom / 1.5)} disabled={zoom <= 1}>－</button>
-    </div>
     </div>
   );
 }
