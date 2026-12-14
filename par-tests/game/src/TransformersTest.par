@@ -137,6 +137,7 @@ def TestMarketThroughTheLayers: [Test] ! = [test] do {
               let ! = QuitPlay(game)
             }
             .chosen(_) market => {
+              let (_) market = market
               let (view) game = Player.Leave(market)
               test.check("traded through both layers", Goods(view, .honey!) == 1 and Goods(view, .mushroom!) == 1)
               let (view) game = Undo((view) game)

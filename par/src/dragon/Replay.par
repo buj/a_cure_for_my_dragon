@@ -263,14 +263,14 @@ def Follow = [<k> outcome, plan] outcome.case {
   .built(_) game => game,
   .market market => if {
     plan is .trade(cost, gain)! => Player.Select(market, box [t] t == (cost, gain)!).case {
-      .chosen(_) again => Player.Leave(again),
+      .chosen(_) again => let (_) again = again in Player.Leave(again),
       .left game => game,
     },
     else => Player.Leave(market),
   },
   .merchant merchant => if {
     plan is .swap(give, get)! => Player.Select(merchant, box [s] s == (give, get)!).case {
-      .chosen(_) again => Player.Leave(again),
+      .chosen(_) again => let (_) again = again in Player.Leave(again),
       .left game => game,
     },
     else => Player.Leave(merchant),

@@ -212,6 +212,8 @@ def Market = [<k1> inner, <k2> outer] chan result {
   outer.begin@market
   Menu(inner, outer).case {
     .chosen(inner) outer => {
+      let (x1) inner = inner
+      outer(x1)
       outer.loop@market
     }
     .k(inner) outer => {
@@ -225,6 +227,8 @@ def Merchant = [<k1> inner, <k2> outer] chan result {
   outer.begin@merchant
   Menu(inner, outer).case {
     .chosen(inner) outer => {
+      let (x1) inner = inner
+      outer(x1)
       outer.loop@merchant
     }
     .k(inner) outer => {

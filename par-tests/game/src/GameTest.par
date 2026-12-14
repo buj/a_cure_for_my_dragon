@@ -102,6 +102,10 @@ def TestMarket: [Test] ! = [test] do {
               let ! = Player.Quit(game)
             }
             .chosen(_) market => {
+              // The game shows the view right after the trade, not only when the turn comes back.
+              let (shown) market = market
+              test.check("the trade is in the view at once", Inventory.GoodsOf(Character.InventoryOf(shown.character), .mushroom!) == 1)
+              test.check("and in the history", List.Length(shown.history) > 0)
               let (view) game = Player.Leave(market)
               let inventory = Character.InventoryOf(view.character)
               test.check("one honey left", Inventory.GoodsOf(inventory, .honey!) == 1)
