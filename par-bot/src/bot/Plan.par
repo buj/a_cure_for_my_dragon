@@ -850,8 +850,8 @@ def BuildWeight = [state, r, turnsTo] do {
   let left = List.ForEach(0, Where(world, box [o] o == .some .production r), box [acc, b] acc + List.Length(Stands(board, character, b)))
 } in if {
   room < 2 => 0,
-  near(box [o] o == .some .production r) and left >= 4 => 0,
-  GoodsNeeded(state, r) > Inventory.GoodsOf(Inv(state), r) and left < 4 and rubies >= 1 => 60,
+  near(box [o] o == .some .production r) and left >= 8 => 0,
+  GoodsNeeded(state, r) > Inventory.GoodsOf(Inv(state), r) and left < 8 and rubies >= 1 => 60,
   near(box [o] o == .some .production r) => 0,
   GoodsNeeded(state, r) > Inventory.GoodsOf(Inv(state), r) and rubies >= 1 + Reserve(state) => 60,
   rubies >= 2 + Reserve(state) and Capacity(state) >= 3 and RubyDemand(state) > rubies
