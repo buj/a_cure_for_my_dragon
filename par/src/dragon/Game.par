@@ -153,11 +153,13 @@ export {
 
   // ---- Interactions ----
 
-  // Trade as many times as you like: `(cost, gain)`, only the affordable ones.
-  type Market<k> = iterative@market Menu<Rules.Trade, self@market, k>
+  // Trade as many times as you like: `(cost, gain)`, only the affordable ones. After each trade, the
+  // game shows the view (the inventory and the history have changed).
+  type Market<k> = iterative@market Menu<Rules.Trade, (View) self@market, k>
 
-  // Give up a page in one dialect for a raw page in another: `(give, get)`.
-  type Merchant<k> = iterative@merchant Menu<(Types.Dialect, Types.Dialect)!, self@merchant, k>
+  // Give up a page in one dialect for a raw page in another: `(give, get)`. After each swap, the game
+  // shows the view.
+  type Merchant<k> = iterative@merchant Menu<(Types.Dialect, Types.Dialect)!, (View) self@merchant, k>
 
   // Translate pages for a ruby each; after each one, the sage may teach a skill for another ruby.
   type Sage<k> = iterative@sage Menu<Types.Dialect, Learn<self@sage>, k>
@@ -349,6 +351,12 @@ def ViewOf = [state, actions, won, stuck] let fields = State.Fields(state) in bo
   .actions => actions,
 }
 
+// The view in the middle of a turn (after a trade), when the checks after it are not worked out yet.
+dec ViewAfter : [State] View
+def ViewAfter = [state] do {
+  let actions = Actions(state)
+} in ViewOf(state, actions, Rules.Victory(state), Rules.DeadEnd(state) or actions == .end!)
+
 def Actions = [state] do {
   let moves: List<Action> = List.Map(Rules.Destinations(state), box [p] .move p)
   let others = List.FilterMap(Rules.Neighbours(state), box [(pos, (terrain, object, _)!)!] ActionAt(state, pos, terrain, object))
@@ -500,6 +508,7 @@ def MarketSession = [state, <k> player] chan result {
     }
     .chosen(trade) player => {
       let state = Rules.ApplyTrade(state, trade)->Util.OrElse(state)
+      player(ViewAfter(state))
       player.loop@market
     }
   }
@@ -524,6 +533,7 @@ def MerchantSession = [state, <k> player] chan result {
     }
     .chosen((give, get)!) player => {
       let state = Rules.MerchantTrade(state, give, get)->Util.OrElse(state)
+      player(ViewAfter(state))
       player.loop@merchant
     }
   }

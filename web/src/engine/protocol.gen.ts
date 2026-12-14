@@ -439,10 +439,22 @@ export class Menu<A, Chosen, K> extends Linear {
   }
 }
 
-// Trade as many times as you like: `(cost, gain)`, only the affordable ones.
-export interface Market<K> extends Menu<D.Trade, Market<K>, K> {}
+export class MarketChosen<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, Market<K>] {
+    const h = this.use("MarketChosen.receive");
+    const first = View$({  })(h.receive());
+    return [first, Market$(this.env)(h)];
+  }
+}
+
+// Trade as many times as you like: `(cost, gain)`, only the affordable ones. After each trade, the
+// game shows the view (the inventory and the history have changed).
+export interface Market<K> extends Menu<D.Trade, MarketChosen<K>, K> {}
 export function Market$<K>(env: { k: Cont<K> }): Cont<Market<K>> {
-  return (h) => Menu$({ a: D.trade, chosen: Market$(env), k: env.k })(h);
+  return (h) => Menu$({ a: D.trade, chosen: ((x: ParHandle) => new MarketChosen(x, env)), k: env.k })(h);
 }
 
 // For each ingredient the recipe still needs: how many to give. Then the updated recipe.
@@ -503,10 +515,22 @@ export class Marlon<K> extends Linear {
   }
 }
 
-// Give up a page in one dialect for a raw page in another: `(give, get)`.
-export interface Merchant<K> extends Menu<[Dialect, Dialect], Merchant<K>, K> {}
+export class MerchantChosen<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public receive(): [View, Merchant<K>] {
+    const h = this.use("MerchantChosen.receive");
+    const first = View$({  })(h.receive());
+    return [first, Merchant$(this.env)(h)];
+  }
+}
+
+// Give up a page in one dialect for a raw page in another: `(give, get)`. After each swap, the game
+// shows the view.
+export interface Merchant<K> extends Menu<[Dialect, Dialect], MerchantChosen<K>, K> {}
 export function Merchant$<K>(env: { k: Cont<K> }): Cont<Merchant<K>> {
-  return (h) => Menu$({ a: D.tuple(D.dialect, D.dialect), chosen: Merchant$(env), k: env.k })(h);
+  return (h) => Menu$({ a: D.tuple(D.dialect, D.dialect), chosen: ((x: ParHandle) => new MerchantChosen(x, env)), k: env.k })(h);
 }
 
 export function Learn$<K>(env: { k: Cont<K> }): Cont<Learn<K>> {

@@ -139,7 +139,7 @@ def Market = [plan, <k> market] plan.begin.case {
   .end! => Player.Leave(market),
   .item(trade) rest => Player.Select(market, box [t] t == trade).case {
     .left k => k,
-    .chosen(_) market => rest.loop,
+    .chosen(_) market => let (_) market = market in rest.loop,
   },
 }
 
@@ -148,7 +148,7 @@ def Merchant = [plan, <k> merchant] plan.begin.case {
   .end! => Player.Leave(merchant),
   .item(swap) rest => Player.Select(merchant, box [s] s == swap).case {
     .left k => k,
-    .chosen(_) merchant => rest.loop,
+    .chosen(_) merchant => let (_) merchant = merchant in rest.loop,
   },
 }
 

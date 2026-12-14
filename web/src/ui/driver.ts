@@ -263,7 +263,10 @@ async function market<K>(ui: Bridge, m: Market<K>): Promise<K> {
   for (;;) {
     const r = await menu(ui, m, "The market: what do you trade?", tradeStr, "Leave the market");
     if ("left" in r) return r.left;
-    m = r.rest;
+    // Each trade shows at once: the inventory and the log are not left to the end of the visit.
+    const [view, again] = r.rest.receive();
+    ui.show(await readView(view));
+    m = again;
   }
 }
 
@@ -271,7 +274,10 @@ async function merchant<K>(ui: Bridge, m: Merchant<K>): Promise<K> {
   for (;;) {
     const r = await menu(ui, m, "The merchant: which pages do you swap?", swapStr, "Leave the merchant");
     if ("left" in r) return r.left;
-    m = r.rest;
+    // Each trade shows at once: the inventory and the log are not left to the end of the visit.
+    const [view, again] = r.rest.receive();
+    ui.show(await readView(view));
+    m = again;
   }
 }
 
