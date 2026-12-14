@@ -845,8 +845,14 @@ def BuildWeight = [state, r, turnsTo] do {
     turnsTo(b) is .some t and t <= 2 and List.Length(Stands(board, character, b)) >= 2)
   let rubies = Rubies(state)
   let room = Nat.Max(0, Capacity(state) - Inventory.GoodsOf(Inv(state), r))
+  // The free hexes left around all the buildings for the good: a site with few of them is
+  // about to run out, and building takes a ruby, so it's better done before the last collects.
+  let left = List.ForEach(0, Where(world, box [o] o == .some .production r), box [acc, b] acc + List.Length(Stands(board, character, b)))
 } in if {
-  room < 2 or near(box [o] o == .some .production r) => 0,
+  room < 2 => 0,
+  near(box [o] o == .some .production r) and left >= 4 => 0,
+  GoodsNeeded(state, r) > Inventory.GoodsOf(Inv(state), r) and left < 4 and rubies >= 1 => 60,
+  near(box [o] o == .some .production r) => 0,
   GoodsNeeded(state, r) > Inventory.GoodsOf(Inv(state), r) and rubies >= 1 + Reserve(state) => 60,
   rubies >= 2 + Reserve(state) and Capacity(state) >= 3 and RubyDemand(state) > rubies
     and not near(box [o] if { o is .some p and p is .production _ => .true!, else => .false! }) => 45,
