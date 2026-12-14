@@ -162,10 +162,11 @@ def Passable = [state] let character = State.Fields(state).character in box [cel
 
 def Destinations = [state] do {
   let world = State.Fields(state).world
+  let index = World.IndexOf(world)
   let finished = Recipes.AllFinished(State.Fields(state).recipes)
   let speed = Character.Speed(State.Fields(state).character)
-} in List.Filter(World.Destinations(world, State.Fields(state).pos, speed, Passable(state)), box [p] if {
-  World.Get(world, p) is .some(_, _, start)! and start == .chosen! => finished,
+} in List.Filter(World.DestinationsIn(index, State.Fields(state).pos, speed, Passable(state)), box [p] if {
+  World.GetIn(index, p) is .some(_, _, start)! and start == .chosen! => finished,
   else => .true!,
 })
 
@@ -371,9 +372,10 @@ def LeaveCave = [state, cave, exit]
 def PortalExits = [state, portal] if {
   Character.HasArtifact(State.Fields(state).character, .portalStone!) =>
     let world = State.Fields(state).world in
+    let index = World.IndexOf(world) in
     World.Positions(world, box [(_, object, _)!] object == .some .portal!)
       ->List.Filter(box [p] p != portal)
-      ->List.FlatMap(box [p] World.Destinations(world, p, 1, Passable(state)))
+      ->List.FlatMap(box [p] World.DestinationsIn(index, p, 1, Passable(state)))
       ->List.Dedup,
   else => .end!,
 }

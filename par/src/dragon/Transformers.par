@@ -98,9 +98,8 @@ def AutoTarget = [view] do {
   let inventory = Character.InventoryOf(view.character)
   let capacity = view.capacity
   let world = view.world
-} in List.First(List.FilterMap(Types.Adjacent(view.pos), box [p] if {
-  World.Get(world, p) is .some(_, object, _)! and object is .some o and o is .production resource
-    and Inventory.GoodsOf(inventory, resource) < capacity => .some (p, resource)!,
+} in List.First(List.FilterMap(World.Neighbours(world, view.pos), box [(p, (_, object, _)!)!] if {
+  object is .some o and o is .production resource and Inventory.GoodsOf(inventory, resource) < capacity => .some (p, resource)!,
   else => .none!,
 }))
 
@@ -297,11 +296,11 @@ def Tidied = [view] box case {
 
 // The market and Marlon next to the player that the game doesn't offer, since it has nothing for them.
 dec Extras : [Game.View] List<Game.Action>
-def Extras = [view] List.FilterMap(Types.Adjacent(view.pos), box [p] ExtraAt(view, p))
+def Extras = [view] List.FilterMap(World.Neighbours(view.world, view.pos), box [(p, (_, object, _)!)!] ExtraAt(view, p, object))
 
-dec ExtraAt : [Game.View, Types.Pos] Option<Game.Action>
-def ExtraAt = [view, p] if {
-  World.Get(view.world, p) is .some(_, object, _)! and object is .some o => if {
+dec ExtraAt : [Game.View, Types.Pos, Option<World.Object>] Option<Game.Action>
+def ExtraAt = [view, p, object] if {
+  object is .some o => if {
     o is .market! and List.Contains(view.actions, .market p) == .false! => .some .market p,
     o is .marlon! and List.Contains(view.actions, .marlon p) == .false! => .some .marlon p,
     else => .none!,

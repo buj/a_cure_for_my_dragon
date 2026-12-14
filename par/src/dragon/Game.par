@@ -261,11 +261,10 @@ def SetupViewOf = [state] let fields = State.Fields(state) in box case {
 }
 
 def Resume = [state] chan player {
+  // What the view and the checks after it need, worked out once per state (not again when the player only
+  // asks for the state to save).
+  let (actions, won, stuck)! = Analysis(state)
   player.begin@turn
-  // What the view and the checks after it need, worked out once.
-  let actions = Actions(state)
-  let won = Rules.Victory(state)
-  let stuck = Rules.DeadEnd(state) or actions == .end!
   player(ViewOf(state, actions, won, stuck))
   if won => { player.won! }
   if stuck => { player.deadEnd! }
@@ -282,51 +281,61 @@ def Resume = [state] chan player {
         .move target => {
           player.moved
           let state = Rules.MoveTo(state, target)->Util.OrElse(state)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .collect(_, resource)! => {
           player.collected(resource)
           let state = Rules.Collect(state, resource)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .build(pos, resource)! => {
           player.built(resource)
           let state = Rules.Build(state, pos)->Util.OrElse(state)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .market _ => {
           player.market
           let (state) player = MarketSession(state, player)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .merchant _ => {
           player.merchant
           let (state) player = MerchantSession(state, player)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .sage(_, sage)! => {
           player.sage
           let (state) player = SageSession(state, sage, player)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .marlon _ => {
           player.marlon
           let (state) player = MarlonSession(state, player)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .village pos => {
           player.village
           let (state) player = VillageSession(state, pos, player)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .cave pos => {
           player.cave
           let (state) player = CaveSession(state, pos, player)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
         .portal pos => {
           player.portal
           let (state) player = PortalSession(state, pos, player)
+          let (actions, won, stuck)! = Analysis(state)
           player.loop@turn
         }
       }
@@ -358,8 +367,17 @@ def ViewOf = [state, actions, won, stuck] let fields = State.Fields(state) in bo
 // The view in the middle of a turn (after a trade), when the checks after it are not worked out yet.
 dec ViewAfter : [State] View
 def ViewAfter = [state] do {
+  let (actions, won, stuck)! = Analysis(state)
+} in ViewOf(state, actions, won, stuck)
+
+// What a state offers, whether it is won, and whether it is a dead end. The rules' dead end is "nothing
+// takes the player anywhere": no move, no usable portal, no enterable cave next to them, which is exactly
+// when the actions have no move, portal or cave in them.
+dec Analysis : [State] (List<Action>, Bool, Bool)!
+def Analysis = [state] do {
   let actions = Actions(state)
-} in ViewOf(state, actions, Rules.Victory(state), Rules.DeadEnd(state) or actions == .end!)
+  let stuck = not List.Any(actions, box [a] a is .move _ or a is .portal _ or a is .cave _)
+} in (actions, Rules.Victory(state), stuck)!
 
 def Actions = [state] do {
   let moves: List<Action> = List.Map(Rules.Destinations(state), box [p] .move p)
@@ -370,7 +388,7 @@ def Actions = [state] do {
 dec ActionAt : [State, Types.Pos, World.Terrain, Option<World.Object>] Option<Action>
 def ActionAt = [state, pos, terrain, object] let character = State.Fields(state).character in object.case {
   .none! => if {
-    Rules.CanBuild(state, pos) and Rules.ProducedOn(terrain) is .some resource => .some .build(pos, resource)!,
+    Rules.ProducedOn(terrain) is .some resource and Rules.CanBuild(state, pos) => .some .build(pos, resource)!,
     else => .none!,
   },
   .some o => o.case {
