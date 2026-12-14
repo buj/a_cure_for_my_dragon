@@ -185,17 +185,6 @@ body {
 .board {
   display: block;
 }
-.boardZoom {
-  position: absolute;
-  top: 0.3em;
-  right: 0.3em;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3em;
-}
-.boardZoom button {
-  min-width: 2.4em;
-  min-height: 2.4em;
 
 /* The log's toggle: stays at the top of the log's column while it scrolls. */
 .logToggle {
