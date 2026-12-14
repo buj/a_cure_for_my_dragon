@@ -18,6 +18,7 @@ const origin = new Vector2d(645, 77);
 const dy = new Vector2d(-21.375, 37.3125);
 const dx = new Vector2d(42.9375, 0);
 const hexRadius = 21.5;
+const maxZoom = 4;
 
 const artifactsPx: Record<Artifact, Vector2d> = {
   [Artifact.GoldenDie]: new Vector2d(975, 686),
@@ -198,11 +199,76 @@ export default function Board(props: {
 }) {
   const { world, turn, pos, artifacts, lastVisitedCave, ask, hint } = props;
   const svgRef = React.useRef<SVGSVGElement>(null);
+  const viewportRef = React.useRef<HTMLDivElement>(null);
   const pressStart = React.useRef(0);
   const [hover, setHover] = React.useState<Position | null>(null);
   const choices = targets(ask);
 
-  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+  // The board zooms on its own: the page itself doesn't zoom (see the viewport meta in index.html), so
+  // the toolbar and the side panels stay in place, and the board scrolls inside its own frame.
+  const [zoom, setZoom] = React.useState(1);
+  const zoomRef = React.useRef(1);
+  zoomRef.current = zoom;
+  // Where to keep still when the zoom changes: a point of the board (as fractions of its size) and
+  // where on the screen it has to stay.
+  const anchor = React.useRef<{ fx: number; fy: number; sx: number; sy: number } | null>(null);
+  const zoomTo = (next: number, clientX?: number, clientY?: number) => {
+    const v = viewportRef.current;
+    const svg = svgRef.current;
+    next = Math.min(maxZoom, Math.max(1, next));
+    if (v === null || svg === null || next === zoomRef.current) return;
+    const vr = v.getBoundingClientRect();
+    const sr = svg.getBoundingClientRect();
+    const sx = (clientX ?? vr.left + vr.width / 2) - vr.left;
+    const sy = (clientY ?? vr.top + vr.height / 2) - vr.top;
+    anchor.current = { fx: (vr.left + sx - sr.left) / sr.width, fy: (vr.top + sy - sr.top) / sr.height, sx, sy };
+    zoomRef.current = next;
+    setZoom(next);
+  };
+  React.useLayoutEffect(() => {
+    const v = viewportRef.current;
+    const svg = svgRef.current;
+    const a = anchor.current;
+    anchor.current = null;
+    if (v === null || svg === null || a === null) return;
+    v.scrollLeft = a.fx * svg.clientWidth - a.sx;
+    v.scrollTop = a.fy * svg.clientHeight - a.sy;
+  }, [zoom]);
+  // Ctrl + wheel (and a trackpad pinch) zooms the board. Not a React handler: those can't be told to
+  // keep the browser from zooming the page.
+  React.useEffect(() => {
+    const v = viewportRef.current;
+    if (v === null) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      zoomTo(zoomRef.current * Math.exp(-e.deltaY / 100), e.clientX, e.clientY);
+    };
+    v.addEventListener("wheel", onWheel, { passive: false });
+    return () => v.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Fingers on the board: one finger that moves pans it, two zoom it, and one that stays is a press.
+  const touches = React.useRef(new Map<number, { x: number; y: number }>());
+  const gesture = React.useRef({ moved: false, pinchDist: 0, startX: 0, startY: 0 });
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    pressStart.current = Date.now();
+    if (e.pointerType === "mouse") return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    if (touches.current.size === 1) {
+      g.moved = false;
+      g.startX = e.clientX;
+      g.startY = e.clientY;
+    } else {
+      g.moved = true;
+      g.pinchDist = 0;
+    }
+  };
+  const pointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const wasTouch = touches.current.delete(e.pointerId);
+    if (wasTouch && gesture.current.moved) return;
     if (ask === null || svgRef.current === null) return;
     const at = posAt(svgCoords(svgRef.current, e));
     if (ask.kind === "positions") {
@@ -214,26 +280,56 @@ export default function Board(props: {
       if (a !== undefined) ask.answer({ kind: "action", action: a });
     }
   };
-  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const v = viewportRef.current;
+    const t = touches.current.get(e.pointerId);
+    if (t !== undefined && v !== null) {
+      const g = gesture.current;
+      if (touches.current.size >= 2) {
+        const other = [...touches.current.entries()].find(([id]) => id !== e.pointerId)![1];
+        const dist = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (g.pinchDist > 0 && dist > 0) zoomTo(zoomRef.current * (dist / g.pinchDist), (e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
+        g.pinchDist = dist;
+        t.x = e.clientX;
+        t.y = e.clientY;
+      } else {
+        if (!g.moved && Math.hypot(e.clientX - g.startX, e.clientY - g.startY) > 8) g.moved = true;
+        if (g.moved) {
+          v.scrollLeft -= e.clientX - t.x;
+          v.scrollTop -= e.clientY - t.y;
+        }
+        t.x = e.clientX;
+        t.y = e.clientY;
+      }
+      return;
+    }
     if (svgRef.current === null) return;
     const at = posAt(svgCoords(svgRef.current, e));
     setHover(choices.some((p) => Position.equal(p, at)) ? at : null);
   };
 
   return (
+    <div className="boardFrame">
+    <div
+      ref={viewportRef}
+      className="boardViewport"
+      onPointerDown={onPointerDown}
+      onPointerUp={pointerUp}
+      // As in the earlier version: on touch screens a long press can end as a cancel.
+      onPointerCancel={pointerUp}
+      onPointerMove={onPointerMove}
+      onPointerLeave={() => setHover(null)}
+      // A long press on the board is not a context menu.
+      onContextMenu={(e) => e.preventDefault()}
+    >
     <svg
       ref={svgRef}
-      width="100%"
+      className="board"
+      width={`${zoom * 100}%`}
       viewBox="0 0 1052 744"
       // At the top of its column (not centred in it), right below the control panel.
       preserveAspectRatio="xMidYMin meet"
       data-testid="board"
-      onPointerDown={() => (pressStart.current = Date.now())}
-      onPointerUp={onPointerUp}
-      // As in the earlier version: on touch screens a long press can end as a cancel.
-      onPointerCancel={onPointerUp}
-      onPointerMove={onPointerMove}
-      onPointerLeave={() => setHover(null)}
     >
       <image href="board.svg" width="100%" height="100%" />
       {world && hexTips(world)}
@@ -259,5 +355,11 @@ export default function Board(props: {
         <circle r={hexRadius} fill="none" strokeWidth="3" stroke="#008800" cx={centerOf(hover).x} cy={centerOf(hover).y} />
       )}
     </svg>
+    </div>
+    <div className="boardZoom">
+      <button aria-label="Zoom the board in" onClick={() => zoomTo(zoom * 1.5)} disabled={zoom >= maxZoom}>＋</button>
+      <button aria-label="Zoom the board out" onClick={() => zoomTo(zoom / 1.5)} disabled={zoom <= 1}>－</button>
+    </div>
+    </div>
   );
 }
