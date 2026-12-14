@@ -3,6 +3,7 @@ export module World
 
 import {
   @core/Bool
+  @core/BoxMap
   @core/Char
   @core/Int
   @core/List
@@ -60,6 +61,18 @@ export {
 
   // Reachable positions where a move can end: those with nothing standing on them.
   dec Destinations : [World, Types.Pos, Nat, box [Cell] Bool] List<Types.Pos>
+
+  // The board by position, for looking up many hexes: finding a hex in the `World` list walks the list (a
+  // few thousand steps of the interpreter), a lookup in the index is one step. Build it once (it takes a
+  // fraction of one lookup in the list), and use it for as many lookups as the work at hand has.
+  type Index = BoxMap.BoxMap<Types.Pos, Cell>
+
+  dec IndexOf : [World] Index
+  // `Get` and `Neighbours`, `Reachable` and `Destinations` on an index.
+  dec GetIn : [Index, Types.Pos] Option<Cell>
+  dec NeighboursIn : [Index, Types.Pos] List<(Types.Pos, Cell)!>
+  dec ReachableIn : [Index, Types.Pos, Nat, box [Cell] Bool] List<Types.Pos>
+  dec DestinationsIn : [Index, Types.Pos, Nat, box [Cell] Bool] List<Types.Pos>
 
   dec IsFree : [Cell] Bool
   dec TerrainOf : [Cell] Terrain
@@ -132,19 +145,25 @@ def Positions = [world, where] List.FilterMap(world, box [(p, cell)!] if {
   else => .none!,
 })
 
-def Neighbours = [world, pos] List.FilterMap(Types.Adjacent(pos), box [p] Get(world, p).case {
+def IndexOf = [world] BoxMap.FromList(List.Map(world, box [(p, cell)!] (p) cell))
+
+def GetIn = [index, pos] index.get(pos)
+
+def NeighboursIn = [index, pos] List.FilterMap(Types.Adjacent(pos), box [p] index.get(p).case {
   .some cell => .some (p, cell)!,
   .none! => .none!,
 })
 
+def Neighbours = [world, pos] NeighboursIn(IndexOf(world), pos)
+
 // Breadth-first, one ring per step, so the loop is bounded by `steps`.
-def Reachable = [world, start, steps, passable] do {
+def ReachableIn = [index, start, steps, passable] do {
   let visited: List<Types.Pos> = *(start)
   let frontier: List<Types.Pos> = *(start)
 } in Nat.Repeat(steps).begin.case {
   .end! => visited,
   .step remaining => do {
-    let fresh = List.Dedup(List.FlatMap(frontier, box [p] List.FilterMap(Neighbours(world, p), box [(q, cell)!] if {
+    let fresh = List.Dedup(List.FlatMap(frontier, box [p] List.FilterMap(NeighboursIn(index, p), box [(q, cell)!] if {
       passable(cell) and not List.Contains(visited, q) => .some q,
       else => .none!,
     })))
@@ -153,11 +172,15 @@ def Reachable = [world, start, steps, passable] do {
   } in remaining.loop,
 }
 
-def Destinations = [world, start, steps, passable]
-  List.Filter(Reachable(world, start, steps, passable), box [p] Get(world, p).case {
+def Reachable = [world, start, steps, passable] ReachableIn(IndexOf(world), start, steps, passable)
+
+def DestinationsIn = [index, start, steps, passable]
+  List.Filter(ReachableIn(index, start, steps, passable), box [p] index.get(p).case {
     .some cell => IsFree(cell),
     .none! => .false!,
   })
+
+def Destinations = [world, start, steps, passable] DestinationsIn(IndexOf(world), start, steps, passable)
 
 def IsFree = [(_, object, _)!] object == .none!
 
