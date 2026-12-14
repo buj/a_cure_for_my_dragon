@@ -186,9 +186,21 @@ def PagePrices = [state, g] List.ForEach(0, State.Fields(state).world, box [acc,
   else => acc,
 })
 
+// Whether the recipes need nothing more to be found out or fetched: every dialect is known and every
+// page they need is held. What is left is translating, collecting goods and giving them to Marlon, so
+// skills, spare pages and the reserve for them no longer pay for their trips and rubies.
+dec Settled : [State] Bool
+def Settled = [state] SpecLimit(state) == 0 and TotalShortfall(state) == 0
+
 // The skills to learn next: Hefty Pockets and Spelunking before any other.
 dec WantedSkills : [State] List<Types.Skill>
-def WantedSkills = [state] do {
+def WantedSkills = [state] if {
+  Settled(state) => .end!,
+  else => WantedSkillsUnsettled(state),
+}
+
+dec WantedSkillsUnsettled : [State] List<Types.Skill>
+def WantedSkillsUnsettled = [state] do {
   let character = State.Fields(state).character
   let missing: box [List<Types.Skill>] List<Types.Skill> = box [skills] List.Filter(skills, box [s] not Character.HasSkill(character, s))
   let key: List<Types.Skill> = missing(*(.heftyPockets!, .spelunking!))
@@ -204,6 +216,7 @@ dec Reserve : [State] Nat
 def Reserve = [state] do {
   let character = State.Fields(state).character
 } in if {
+  Settled(state) => 0,
   not Character.HasSkill(character, .heftyPockets!) or not Character.HasSkill(character, .spelunking!) => 2,
   else => 0,
 }
@@ -219,7 +232,8 @@ def RubyDemand = [state] do {
     acc + Nat.Max(0, PagesNeeded(state, d) - Inventory.TranslatedOf(inv, d)))
   let character = State.Fields(state).character
   let skills = List.Count(*(.heftyPockets!, .spelunking!, .woodlandExplorer!, .negotiation!, .swiftBoots!), box [s] not Character.HasSkill(character, s))
-} in prices + translations + 2 * skills
+  let skillPart = if { Settled(state) => 0, else => 2 * skills }
+} in prices + translations + skillPart
 
 // Pages held beyond what recipes with a known dialect need: what the merchant can swap.
 dec Surplus : [State] Nat
@@ -671,7 +685,8 @@ def VillageWeight = [state, p] do {
 } in Rules.VillageAt(state, p).case {
   .none! => 0,
   .some village => if {
-    Pages.NeedsReveal(village) => if { pages == .end! => 0, else => 25 },
+    // Looking at what a village sells is only for a page that could be wanted.
+    Pages.NeedsReveal(village) => if { pages == .end! or Settled(state) => 0, else => 25 },
     Pages.OnSale(village) is .some((d, good)!, price, _)! and WantsPage(state, d, price)
       and Inventory.GoodsOf(inv, good) >= price => if {
       Shortfall(state, d) > 0 => 60,
@@ -750,6 +765,10 @@ type Goal = (Types.Pos, Nat, Nat, Reason, Nat)!
 dec Goal : [Types.Pos, Nat, Reason, Nat] Goal
 def Goal = [p, weight, reason, extra] (p, weight, weight, reason, extra)!
 
+// How many rubies are still missing for what the recipes need (Marlon's prices and translations).
+dec RubyShortage : [State] Nat
+def RubyShortage = [state] Nat.Max(0, RubyDemand(state) - Rubies(state))
+
 // How much collecting a good is wanted: for a recipe or a needed page, else to sell.
 dec CollectWeight : [State, Types.Resource] Nat
 def CollectWeight = [state, r] do {
@@ -759,10 +778,17 @@ def CollectWeight = [state, r] do {
   let base = if {
     GoodsNeeded(state, r) + PagePrices(state, r) > held => 55,
     // To sell: only while there's room for the rubies.
-    RubyDemand(state) > Rubies(state) and Rubies(state) < capacity => 30,
+    // Goods to sell: the more rubies are missing (and the fewer goods held can make them), the more.
+    RubyDemand(state) > Rubies(state) and Rubies(state) < capacity => if {
+      Settled(state) and 2 * HeldGoods(state) < RubyShortage(state) => 55,
+      else => 30,
+    },
     else => 6,
   }
 } in base * room / Nat.Max(1, capacity)
+
+dec HeldGoods : [State] Nat
+def HeldGoods = [state] List.ForEach(0, Types.Resources, box [acc, r] acc + Inventory.GoodsOf(Inv(state), r))
 
 // Each goal, with its weight (0 if nothing is to be gained there now).
 dec Goals : [State] List<Goal>
@@ -801,7 +827,8 @@ def MarketWeight = [state] do {
     acc + Nat.Min(Inventory.GoodsOf(Inv(s), r), GoodsNeeded(state, r)))
   let bought = Nat.Max(0, wanted(after) - wanted(state))
 } in if {
-  gained >= Nat.Min(2, room) and gained > 0 => Nat.Min(85, 30 + 15 * gained + 10 * bought),
+  // (When rubies are what's missing, even one is worth the trip.)
+  gained >= Nat.Min(Nat.Min(2, room), Nat.Max(1, RubyShortage(state))) and gained > 0 => Nat.Min(85, 30 + 15 * gained + 10 * bought),
   bought > 0 => Nat.Min(85, 40 + 10 * bought),
   else => 0,
 }
