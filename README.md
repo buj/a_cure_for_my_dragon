@@ -26,7 +26,7 @@ and session types, and runs in the browser through WebAssembly.
 - `host/`: a small Rust host that runs the compiled game in the browser (wasm-bindgen), knowing nothing
   about the game itself.
 - `tools/protogen/`: generates the TypeScript mirror of the protocol, and Par's relays, from the Par types.
-- `tools/par/`: builds the `par` compiler at the pinned version, with a fix for its memory use.
+- `tools/par/`: builds the `par` compiler at the pinned version, from a fork with a fix for its memory use.
 - `web/`: the React interface, which drives the game through the generated mirror. No game logic in
   TypeScript.
 

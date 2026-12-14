@@ -421,7 +421,7 @@ stays hidden.
   goals per trip (see `par-bot/README.md`).
 - **Compiler memory:** at the pinned Par revision, every compiled package keeps a copy of all earlier
   ones, so memory grows with the square of the program (the game with the bot didn't fit in 15 GB).
-  `tools/par/compile-memory.patch` drops the copy once a package is compiled: 8.7 GB → 0.3 GB for
+  the pinned `buj/par-lang` branch `buj/compile-memory` drops the copy once a package is compiled: 8.7 GB → 0.3 GB for
   the game, with all tests passing the same.
 
 ## Phases

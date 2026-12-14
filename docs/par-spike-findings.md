@@ -1,6 +1,6 @@
 # Phase 0 spike: findings
 
-Par pinned at `par-team/par-lang` rev `78f58f8627b3f390e1250759d1bfc1fc52a5acea` (Dec 2026).
+Par pinned at `buj/par-lang` (fork of `par-team/par-lang` `78f58f8` with a compile-memory fix) rev `9af961736d6090ae3ca9ebe6635d459aecd86125` (Dec 2026).
 The `par` CLI used for `par compile` and the `host/` crate MUST come from this same rev.
 
 ## What was built
@@ -33,7 +33,7 @@ The `par` CLI used for `par compile` and the `host/` crate MUST come from this s
 
 ## Reproduce
 ```bash
-cargo install --git https://github.com/par-team/par-lang --rev 78f58f8627b3f390e1250759d1bfc1fc52a5acea par-lang --no-default-features
+cargo install --git https://github.com/buj/par-lang --rev 9af961736d6090ae3ca9ebe6635d459aecd86125 par-lang --no-default-features
 ```
 ```bash
 cd par && par check && par compile

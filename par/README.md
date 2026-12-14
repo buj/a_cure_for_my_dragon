@@ -41,7 +41,7 @@ spike, still used by `../host/tests`.
 ## Building
 Build with `--max_interactions 0`, which turns off the compiler's ahead-of-time evaluation of
 definitions, and with the `par` CLI built by `../tools/par/build.sh`: at the pinned revision, the
-compiler's memory grows with the square of the program's size, and the patch there fixes that (the
+compiler's memory grows with the square of the program's size, and the pinned fork fixes that (the
 game compiles in about 0.3 GB instead of 8.7). The code is in layered packages:
 - `../par-rules`: the rules;
 - `../par`: the flow, which depends on the rules;
