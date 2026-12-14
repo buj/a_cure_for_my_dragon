@@ -5,6 +5,7 @@ import type { Action } from "./data";
 import { Position } from "./model";
 import { loadProgramSync, type ParProgram } from "./par";
 import {
+  botSetUp,
   load,
   newGame,
   openMenu,
@@ -36,6 +37,24 @@ beforeAll(() => {
 const at = (x: number, y: number) => (p: Position) => Position.equal(p, { x, y });
 
 describe("a scripted session", () => {
+  it("takes the bot's setup choices, one step at a time", async () => {
+    const picks = await botSetUp(program, "any seed");
+    const { setup } = await newGame(program, "any seed");
+    const home = await openPick(setup);
+    expect(home.options.some((p) => Position.equal(p, picks.start))).toBe(true);
+    const [, beehiveSetup] = await home.take(picks.start);
+    const beehive = await openPick(beehiveSetup);
+    expect(beehive.options.some((p) => Position.equal(p, picks.beehive))).toBe(true);
+    const [, lilySetup] = await beehive.take(picks.beehive);
+    const lily = await openPick(lilySetup);
+    expect(lily.options.some((p) => Position.equal(p, picks.lilyPond))).toBe(true);
+    const [, farmSetup] = await lily.take(picks.lilyPond);
+    const farm = await openPick(farmSetup);
+    expect(farm.options.some((p) => Position.equal(p, picks.mushroomFarm))).toBe(true);
+    const [, game] = await farm.take(picks.mushroomFarm);
+    expect((await readView((await step(game)).view)).pos).toEqual(picks.start);
+  });
+
   it("sets up and moves", async () => {
     const { world, setup } = await newGame(program, "dragon");
     expect(world.listHexes()).toHaveLength(217);

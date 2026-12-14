@@ -42,15 +42,12 @@ import {
 export async function play(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
   const { world, setup } = await newGame(program, seed);
   ui.board(world);
-  const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).");
-  const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).");
-  const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).");
-  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest)."), ui);
-}
-
-// A new game that the bot sets up.
-export async function watch(program: ParProgram, seed: string, ui: Bridge): Promise<void> {
-  await playOn(botSetUp(program, seed), ui);
+  // What the bot picks at each step of the setup: the bot's action (and letting it play) takes it.
+  const bot = await botSetUp(program, seed);
+  const beehive = await pickPosition(ui, setup, "Choose your starting point (one of the banners).", bot.start);
+  const lilyPond = await pickPosition(ui, beehive, "Place the beehive 🍯 (on a mountain).", bot.beehive);
+  const farm = await pickPosition(ui, lilyPond, "Place the lily pond 🌺 (on a lake).", bot.lilyPond);
+  await playOn(await pickPosition(ui, farm, "Place the mushroom farm 🍄 (in a forest).", bot.mushroomFarm), ui);
 }
 
 // Plays a recorded game again from event `from` on (from the last point at or before it where an action
@@ -168,9 +165,9 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
   }
 }
 
-async function pickPosition<K>(ui: Bridge, pick: Pick<Position, K>, text: string): Promise<K> {
+async function pickPosition<K>(ui: Bridge, pick: Pick<Position, K>, text: string, bot?: Position): Promise<K> {
   const open = await openPick(pick);
-  const p = await ui.ask({ kind: "positions", text, positions: open.options });
+  const p = await ui.ask({ kind: "positions", text, positions: open.options, bot });
   return (await open.take(p))[1];
 }
 

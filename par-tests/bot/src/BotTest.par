@@ -44,6 +44,13 @@ def TestKnownHidesTheDice: [Test] ! = [test] do {
   let ! = Player.Quit((view) game)
 } in !
 
+def TestSetUpChoicesAreWhatTheBotPlays: [Test] ! = [test] do {
+  let picks = Bot.SetUpChoices(World.Default)
+  let (view) game = Bot.SetUp(Game.NewGame("bot choices"))
+  test.check("the game starts where the choices say", view.pos == picks.start)
+  let ! = Player.Quit((view) game)
+} in !
+
 def TestRevealsADialectAtMarlon: [Test] ! = [test] do {
   // Next to Marlon, with the ruby recipe 0 costs.
   let (action, _, reason)! = DecideIn(Standing((1, 8)!, Inventory.Rubies(0)))

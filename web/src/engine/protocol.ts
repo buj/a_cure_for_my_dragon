@@ -146,9 +146,10 @@ export async function startReplay(
   return { kind: "running", running: started.rest };
 }
 
-// A new game that the bot sets up.
-export function botSetUp(program: ParProgram, seed: string): Game {
-  return G.BotSetUp(program, seed);
+// What the bot would pick in the setup: the starting hex, then the hexes of the beehive, the lily pond and
+// the mushroom farm.
+export function botSetUp(program: ParProgram, seed: string) {
+  return G.BotSetUp(program, seed).read();
 }
 
 export function load(program: ParProgram, state: SavedState): Game {

@@ -7,6 +7,7 @@ import {
   @core/Nat
   @core/String
   @rules/dragon/State
+  @rules/dragon/World
   @game/dragon/Game
   @game/dragon/Replay
   @game/dragon/Transformers
@@ -20,8 +21,9 @@ export {
   // A new game: give it a seed, set it up, then play.
   dec NewGame : [String] Game.Setup<Play>
 
-  // A new game that the bot sets up.
-  dec BotSetUp : [String] Play
+  // What the bot picks in the setup: the starting hex, then the hexes of the beehive, the lily pond and
+  // the mushroom farm. (The bot's choices don't depend on the seed; the UI plays them one at a time.)
+  dec BotSetUp : [String] Bot.SetUpPicks
 
   // Continues a saved game (a state from `.save`).
   dec Load : [State] Play
@@ -49,7 +51,7 @@ def NewGame = [seed] chan player {
   player <> Load(state)
 }
 
-def BotSetUp = [seed] Bot.SetUp(NewGame(seed))
+def BotSetUp = [_] Bot.SetUpChoices(World.Default)
 
 def Load = [state] Assist.Assist(Transformers.Undoable(state, .true!))
 

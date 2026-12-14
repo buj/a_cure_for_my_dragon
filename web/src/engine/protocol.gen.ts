@@ -32,11 +32,12 @@ export function NewGame(program: ParProgram, value: string): Setup<Play> {
   return Setup$({ k: Play$({  }) })(h);
 }
 
-// A new game that the bot sets up.
-export function BotSetUp(program: ParProgram, value: string): Play {
+// What the bot picks in the setup: the starting hex, then the hexes of the beehive, the lily pond and
+// the mushroom farm. (The bot's choices don't depend on the seed; the UI plays them one at a time.)
+export function BotSetUp(program: ParProgram, value: string): SetUpPicks {
   const h = program.start("dragon/Main.BotSetUp");
   h.send().provideData(D.encodeString(value));
-  return Play$({  })(h);
+  return SetUpPicks$({  })(h);
 }
 
 // Continues a saved game (a state from `.save`).
@@ -621,6 +622,35 @@ export class Assisted extends Linear {
 export interface Play extends Assisted {}
 export function Play$(env: {  }): Cont<Play> {
   return (h) => Assisted$({  })(h);
+}
+
+// What the setup picks: the starting hex and the hexes of the beehive, the lily pond and the mushroom
+// farm (the choices `SetUp` makes, on their own, for a UI that plays the setup one step at a time).
+export function SetUpPicks$(env: {  }): Cont<SetUpPicks> {
+  return (h) => new SetUpPicks(h, env);
+}
+
+export class SetUpPicks extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  // Reads every field (each from its own copy of the shared record).
+  public async read(): Promise<{ beehive: Position; lilyPond: Position; mushroomFarm: Position; start: Position }> {
+    const h = this.use("SetUpPicks.read");
+    const field = async (name: string) => {
+      const copy = h.duplicate();
+      copy.signal(name);
+      return await copy.data();
+    };
+    const record = {
+      beehive: D.pos(await field("beehive")),
+      lilyPond: D.pos(await field("lilyPond")),
+      mushroomFarm: D.pos(await field("mushroomFarm")),
+      start: D.pos(await field("start")),
+    };
+    h.close();
+    return record;
+  }
 }
 
 export class RunningRestRestMore extends Linear {

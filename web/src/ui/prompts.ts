@@ -5,8 +5,8 @@ import type { SavedState } from "../engine/protocol";
 
 // What the driver asks for (and gets back).
 export type AskSpec =
-  // Pick a hex on the board.
-  | { kind: "positions"; text: string; positions: Position[] }
+  // Pick a hex on the board. `bot` is the hex the bot would pick (in the setup), if it is known.
+  | { kind: "positions"; text: string; positions: Position[]; bot?: Position }
   // A turn: pick an action on the board (click = move, long press = interact) or in the panel,
   // undo the last action, or switch automatic collecting.
   | { kind: "action"; text: string; actions: Action[] }
@@ -33,7 +33,7 @@ export type Answer<S extends AskSpec> = S extends { kind: "positions" }
 
 // The same, with a way to answer it.
 export type Ask =
-  | { kind: "positions"; text: string; positions: Position[]; answer: (p: Position) => void }
+  | { kind: "positions"; text: string; positions: Position[]; bot?: Position; answer: (p: Position) => void }
   | { kind: "action"; text: string; actions: Action[]; answer: (a: TurnAnswer) => void }
   | { kind: "ending"; text: string; answer: (a: "undo") => void }
   | { kind: "buttons"; text: string; options: string[]; answer: (index: number) => void };

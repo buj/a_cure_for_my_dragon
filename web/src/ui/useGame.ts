@@ -6,7 +6,7 @@ import type { Advice } from "../engine/data";
 import type { GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
 import type { SavedState } from "../engine/protocol";
-import { play, replay, resume, watch } from "./driver";
+import { play, replay, resume } from "./driver";
 import { buildLog, type BotRanges, type LogRow } from "./logText";
 import type { Answer, Ask, AskSpec, Bridge } from "./prompts";
 import { SAVE_KEY, type Save } from "./save";
@@ -14,8 +14,6 @@ import { SAVE_KEY, type Save } from "./save";
 // What starts a game: a new value starts a new game.
 export type Start =
   | { kind: "new"; seed: string; n: number }
-  // A new game set up by the bot.
-  | { kind: "bot"; seed: string; n: number }
   | { kind: "load"; save: Save; n: number }
   // A game that is played again from event `from` (see `replay` in driver.ts), then carried on: `save` is
   // the game as it is, to come back to.
@@ -133,9 +131,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         ? resume(program, start.save.state, bridge)
         : start.kind === "replay"
           ? replay(program, start.seed, start.save.state, start.from, start.snapshot, bridge)
-          : start.kind === "bot"
-            ? watch(program, start.seed, bridge)
-            : play(program, start.seed, bridge);
+          : play(program, start.seed, bridge);
     run.catch((e: unknown) => {
       console.error(e);
       update((u) => ({ ...u, error: String(e) }));
@@ -157,15 +153,17 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     autoCollect.current = on;
     if (ask?.kind === "action") ask.answer({ kind: "autoCollect", on });
   };
-  // The bot: at a turn, it can give advice, or play one action.
+  // The bot: at a turn, it can give advice, or play one action; in the setup, it picks one hex.
   const atTurn = ask?.kind === "action";
+  const botCanAct = atTurn || (ask?.kind === "positions" && ask.bot !== undefined);
   const askHint = () => {
     if (ask?.kind === "action") ask.answer({ kind: "hint" });
   };
   const botStep = () => {
     if (ask?.kind === "action") ask.answer({ kind: "bot" });
+    else if (ask?.kind === "positions" && ask.bot !== undefined) ask.answer(ask.bot);
   };
-  // Autoplay: the bot plays each turn, until switched off or the game ends.
+  // Autoplay: the bot sets up the game and plays each turn, until switched off or the game ends.
   const [autoplay, setAutoplay] = React.useState(false);
   React.useEffect(() => {
     if (!autoplay) return;
@@ -173,8 +171,11 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
       setAutoplay(false);
       return;
     }
-    if (ask?.kind !== "action") return;
-    const timer = setTimeout(() => ask.answer({ kind: "bot" }), AUTOPLAY_DELAY_MS);
+    if (ask?.kind !== "action" && !(ask?.kind === "positions" && ask.bot !== undefined)) return;
+    const timer = setTimeout(() => {
+      if (ask.kind === "action") ask.answer({ kind: "bot" });
+      else if (ask.kind === "positions" && ask.bot !== undefined) ask.answer(ask.bot);
+    }, AUTOPLAY_DELAY_MS);
     return () => clearTimeout(timer);
   }, [autoplay, ask, ui.ended, ui.error]);
   // The log as shown: the game's history, with the log's own lines among it.
@@ -187,5 +188,5 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
   const snapshot = () => lastSave.current;
   // The latest state the game is known to have gone through at or before event `at`, to start a replay from.
   const snapshotFor = (at: number): SavedState | undefined => [...snapshots.current].reverse().find((s) => s.at <= at)?.state;
-  return { ...ui, log, skipReplay, snapshot, snapshotFor, canUndo, undo, setAutoCollect, atTurn, askHint, botStep, autoplay, setAutoplay };
+  return { ...ui, log, skipReplay, snapshot, snapshotFor, canUndo, undo, setAutoCollect, atTurn, botCanAct, askHint, botStep, autoplay, setAutoplay };
 }

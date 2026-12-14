@@ -1,5 +1,5 @@
 // End-to-end test of the bot in the browser, against a running build (see smoke.mjs for how).
-// Lets the bot set up a game, asks for a hint, lets the bot play single actions, then lets it play on
+// Lets the bot set up a game (with its action button, then with the "let the bot play" checkbox), asks for a hint, lets the bot play single actions, then lets it play on
 // its own for a while, and undoes its last action.
 import { createRequire } from "node:module";
 
@@ -29,7 +29,13 @@ await page.evaluate(() => localStorage.clear());
 await page.reload();
 await openMenu();
 await page.locator("#seedInput").fill("bot e2e");
-await page.getByText("Let the bot set up a game").click();
+await page.getByRole("button", { name: "Start game" }).click();
+// The bot's action button sets up the game, one step at a time.
+const botButton = page.getByText("🤖 Bot: play one action");
+for (let i = 0; i < 4; i++) {
+  await botButton.and(page.locator(":enabled")).waitFor();
+  await botButton.click();
+}
 await page.getByTestId("status").getByText('turn 0 · seed "bot e2e"', { exact: true }).waitFor();
 check((await logText()).includes("Choose your starting point"), "the bot sets up");
 

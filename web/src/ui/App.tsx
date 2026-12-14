@@ -47,10 +47,10 @@ export default function App() {
   const [menuOpen, setMenuOpen] = React.useState(false);
   // The seed of the game being played, shown in the status (unknown for games saved before it was kept).
   const [gameSeed, setGameSeed] = React.useState<string | undefined>(undefined);
-  const begin = (kind: "new" | "bot", seed: string) => {
+  const begin = (seed: string) => {
     setGameSeed(seed);
     setMenuOpen(false);
-    setStart((s) => ({ kind, seed, n: (s?.n ?? 0) + 1 }));
+    setStart((s) => ({ kind: "new", seed, n: (s?.n ?? 0) + 1 }));
   };
   // Whether the rules tooltips show (a setting in the menu, kept between visits).
   const [tooltips, setTooltips] = React.useState(() => localStorage.getItem(TOOLTIPS_KEY) !== "off");
@@ -112,13 +112,8 @@ export default function App() {
           <div className="menu" data-testid="menu" hidden={!menuOpen}>
             <div>
               <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
-              <button disabled={program === null} onClick={() => begin("new", seedInput)}>
+              <button disabled={program === null} onClick={() => begin(seedInput)}>
                 Start game
-              </button>
-            </div>
-            <div>
-              <button disabled={program === null} onClick={() => begin("bot", seedInput)}>
-                Let the bot set up a game
               </button>
             </div>
             <div>
@@ -185,7 +180,7 @@ export default function App() {
           <button disabled={!game.atTurn || game.autoplay} onClick={game.askHint}>
             💡 Hint
           </button>
-          <button disabled={!game.atTurn || game.autoplay} onClick={game.botStep}>
+          <button disabled={!game.botCanAct || game.autoplay} onClick={game.botStep}>
             🤖 Bot: play one action
           </button>
           <button disabled={!game.canUndo} onClick={game.undo}>
