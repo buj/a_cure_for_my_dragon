@@ -64,6 +64,8 @@ export {
     .market!,
     // Marlon: no recipe to pay for a dialect or for ingredients, and no ingredient to give.
     .marlon!,
+    // Giving to Marlon: none of the ingredients the recipe still needs are held.
+    .give!,
   }
 
   // A result of the dice, as the Golden Die offered it for a second roll.

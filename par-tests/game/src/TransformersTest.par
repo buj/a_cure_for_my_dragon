@@ -333,8 +333,8 @@ def TestTidyGiveIsCappedAndSkipsWhatIsNotGiven: [Test] ! = [test] do {
   }
 } in !
 
-def TestTidyGiveListsOnlyRecipesSomethingCanBeGivenTo: [Test] ! = [test] do {
-  // Recipe 0 needs honey, recipe 1 needs mushrooms; only mushrooms are held.
+def TestTidyGiveWithNothingToGiveAsksNothingAndSaysSo: [Test] ! = [test] do {
+  // Recipe 0 needs honey and waterlilies, recipe 1 mushrooms; only mushrooms are held.
   let fish: Types.Dialect = .fish!
   let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (2, 0, 1)!, (0, 0, 0)!)!, .collecting (fish, 4, (0, 2, 1)!, (0, 0, 0)!)!, .unknown (2, 3)!)
   let state = NextToMarlon(recipes, Inventory.Goods(.mushroom!, 2))
@@ -344,8 +344,28 @@ def TestTidyGiveListsOnlyRecipesSomethingCanBeGivenTo: [Test] ! = [test] do {
       if {
         outcome is .marlon marlon => {
           let (listed) menu = marlon.give
-          test.check("only recipe 1", listed == *(1))
-          let ! = Player.Quit(Player.Leave((listed) menu).leave)
+          test.check("both recipes are listed", listed == *(0, 1))
+          Player.Select((listed) menu, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 can be chosen", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(_) amounts => {
+                  test.check("nothing is asked", .false!)
+                  let (_) give = Player.Choose(amounts, box [_] .true!)
+                  give.loop
+                }
+                .done(_) marlon => {
+                  let (view) game = marlon.leave
+                  // (The game's own entry, that nothing was given, is the latest.)
+                  test.check("the log says there was nothing to give", List.First(List.Drop(view.history, 1)) == .some (view.turn, .nothingToDo .give!)!)
+                  let ! = Player.Quit((view) game)
+                }
+              }
+            }
+          }
         }
         else => {
           test.check("Marlon", .false!)
