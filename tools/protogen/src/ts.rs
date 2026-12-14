@@ -40,6 +40,8 @@ const REGISTRY: &[(&str, &str, &str, Option<&str>)] = &[
     ("Plan.Advice", "D.Advice", "D.advice", None),
     // A saved game: the UI stores it without looking inside.
     ("State", "D.Raw", "D.raw", Some("D.encodeRaw")),
+    // A game that ended (the state before its last action, and what that action wrote): stored the same way.
+    ("Transformers.Ended", "D.Raw", "D.raw", Some("D.encodeRaw")),
 ];
 
 pub struct Universe<'a> {

@@ -8,8 +8,10 @@ import {
   @core/Test
   @game/dragon/Game
   @game/dragon/Player
+  @game/dragon/Replay
   @game/dragon/Transformers
   @rules/dragon/Character
+  @rules/dragon/History
   @rules/dragon/Inventory
   @rules/dragon/Recipes
   @rules/dragon/Rng
@@ -171,6 +173,76 @@ def TestUndoAWin: [Test] ! = [test] do {
       test.check("after undoing the win, back before the last move", view.pos == (-4, 0)!)
       test.check("and the history doesn't say it ended", List.First(view.history) != .some (1, .won!)!)
       let ! = QuitPlay((view) game)
+    }
+    .turn turn => {
+      test.check("won", .false!)
+      let ! = turn.quit
+    }
+    .deadEnd ending => {
+      test.check("won", .false!)
+      let ! = ending.quit
+    }
+  }
+} in !
+
+// A won game is saved with how it ended: the state before the winning move, and what the move wrote. From
+// them, the move is played again, and the game is at its ending, with the move to undo (as `Main.LoadEnded`
+// does, and so a replay of a won game ends with the winning move).
+def TestSaveAWin: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let done: List<Recipes.Recipe> = *(
+    .finished (fish, 4, (1, 1, 0)!)!,
+    .finished (fish, 3, (1, 1, 0)!)!,
+    .finished (fish, 2, (1, 1, 0)!)!,
+  )
+  let before = State.Fields(Standing((-4, 0)!, box [c] c)).setRecipes(done).state
+  let game = Act(Transformers.Undoable(before, .true!), box [a] a == .move (-5, 0)!)
+  let (_) rest = game
+  rest.case {
+    .won ending => {
+      let ((state, events)!) ending = ending.save
+      let ! = ending.quit
+      test.check("saved from before the winning move", state == before)
+      let expected: List<History.Entry> = *((1, .moved (-5, 0)!)!, (1, .won!)!)
+      test.check("with the move and the win", events == expected)
+      let (view) rest = Transformers.Undoable(state, .true!)
+      rest.case {
+        .turn turn => {
+          Replay.Ending(view.actions, events).case {
+            .none! => {
+              test.check("the winning move is found again", .false!)
+              let ! = turn.quit
+            }
+            .some(wanted, plan)! => {
+              let (view) rest = Replay.Again(turn.act, wanted, plan)
+              rest.case {
+                .won ending => {
+                  test.check("won again, at home", view.pos == (-5, 0)!)
+                  let (view) game = ending.undo
+                  test.check("and the winning move can be undone", view.pos == (-4, 0)!)
+                  let ! = QuitPlay((view) game)
+                }
+                .turn turn => {
+                  test.check("won again", .false!)
+                  let ! = turn.quit
+                }
+                .deadEnd ending => {
+                  test.check("won again", .false!)
+                  let ! = ending.quit
+                }
+              }
+            }
+          }
+        }
+        .won ending => {
+          test.check("not over before the winning move", .false!)
+          let ! = ending.quit
+        }
+        .deadEnd ending => {
+          test.check("not over before the winning move", .false!)
+          let ! = ending.quit
+        }
+      }
     }
     .turn turn => {
       test.check("won", .false!)

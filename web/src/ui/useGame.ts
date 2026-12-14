@@ -109,6 +109,14 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
         keep(historyLength, state);
         localStorage.setItem(SAVE_KEY, JSON.stringify(save));
       },
+      savedEnded: (ended) => {
+        if (!live) return;
+        const last = lastSave.current;
+        if (last === null) return;
+        const save: Save = { ...last, bot, seed, ended };
+        lastSave.current = save;
+        localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+      },
       snapshot: (at, state) => keep(at, state),
       replayPause: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(live), skipping.current ? 0 : REPLAY_DELAY_MS)),
       endReplay: (note) => {
@@ -130,9 +138,9 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     };
     const run =
       start.kind === "load"
-        ? resume(program, start.save.state, bridge)
+        ? resume(program, start.save.state, start.save.ended, bridge)
         : start.kind === "replay"
-          ? replay(program, start.seed, start.save.state, start.from, start.snapshot, bridge)
+          ? replay(program, start.seed, start.save.state, start.save.ended, start.from, start.snapshot, bridge)
           : start.kind === "bot"
             ? watch(program, start.seed, bridge)
             : play(program, start.seed, bridge);
