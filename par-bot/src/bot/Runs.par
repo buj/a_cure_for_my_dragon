@@ -35,6 +35,9 @@ export {
   dec Batch7 : !
   // Seed 0, logging every action and what came of it.
   dec Trace : !
+  dec Trace3 : !
+  dec Trace9 : !
+  dec Trace13 : !
 }
 
 // How far the recipes got: `?` unknown, `d` dialect known, `c` collecting ingredients, `F` made.
@@ -138,3 +141,12 @@ def Traced = [budget, game, log] Nat.Repeat(budget).begin.case {
 def Trace = do {
   let (result, recipes, _, _)! = Traced(3000, Bot.SetUp(Game.NewGame("0")), .true!)
 } in Debug.Log(String.Concat(*(Data.ToString(result), " ", Stages(recipes))))
+
+dec TraceSeed : [Nat] !
+def TraceSeed = [seed] do {
+  let (result, recipes, _, _)! = Traced(3000, Bot.SetUp(Game.NewGame(Data.ToString(seed))), .true!)
+} in Debug.Log(String.Concat(*(Data.ToString(result), " ", Stages(recipes))))
+
+def Trace3 = TraceSeed(3)
+def Trace9 = TraceSeed(9)
+def Trace13 = TraceSeed(13)
