@@ -44,7 +44,14 @@ async function openMenu(p) {
   if (await p.getByTestId("menu").isHidden()) await p.getByText("☰ Game").click();
 }
 
+// The log is collapsed by default; the tests read all of it.
+const expandLog = async (p) => {
+  const t = p.getByTestId("log-toggle");
+  await t.waitFor();
+  if ((await t.getAttribute("aria-expanded")) === "false") await t.click();
+};
 await page.goto(url);
+await expandLog(page);
 await page.getByText("☰ Game").waitFor();
 await openMenu(page);
 const startButton = page.getByRole("button", { name: "Start game" });
@@ -109,6 +116,7 @@ other.on("pageerror", (e) => errors.push(String(e)));
 await other.goto(url);
 await other.evaluate(() => localStorage.clear());
 await other.reload();
+await expandLog(other);
 await other.getByText("☰ Game").waitFor();
 await openMenu(other);
 await other.getByRole("button", { name: /Load a game/ }).and(other.locator(":enabled")).waitFor({ timeout: 30000 });

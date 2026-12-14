@@ -21,10 +21,25 @@ export default function PromptPanel(props: {
   React.useEffect(() => {
     if (container.current) container.current.scrollTop = container.current.scrollHeight;
   }, [log, ask]);
+  // The log is collapsed by default, and then shows only what happened since the current turn began
+  // (from the last turn's marker on; the whole log if there is none yet).
+  const [expanded, setExpanded] = React.useState(false);
+  const turnStart = log.reduce((found, row, i) => (row.text.startsWith("— Turn") ? i : found), 0);
+  const shown = expanded ? 0 : turnStart;
   return (
     <div ref={container} style={{ width: "40%", height: "100%", overflowY: "auto" }}>
       <div className="history" data-testid="prompt-panel">
-        {log.map((row, i) => (
+        <button
+          className="actionButton logToggle"
+          data-testid="log-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "▼ Log: hide earlier turns" : `▶ Log: show everything (${shown} earlier ${shown === 1 ? "entry" : "entries"} hidden)`}
+        </button>
+        {log.slice(shown).map((row, j) => {
+          const i = shown + j;
+          return (
           <div key={i} className="historyEntry logRow">
             {row.text}
             {onReplay && (
@@ -33,13 +48,14 @@ export default function PromptPanel(props: {
               </button>
             )}
           </div>
-        ))}
+          );
+        })}
         {ask && (
           <div className="historyEntry prompt">
             <div>❓ {ask.text}</div>
             {ask.kind === "buttons" &&
               ask.options.map((label, i) => (
-                <button key={i} onClick={() => ask.answer(i)}>
+                <button key={i} className="actionButton" onClick={() => ask.answer(i)}>
                   {label}
                 </button>
               ))}
@@ -47,11 +63,11 @@ export default function PromptPanel(props: {
               ask.actions
                 .filter((a) => a.kind !== "move")
                 .map((a, i) => (
-                  <button key={i} onClick={() => ask.answer({ kind: "action", action: a })}>
+                  <button key={i} className="actionButton" onClick={() => ask.answer({ kind: "action", action: a })}>
                     {actionStr(a)}
                   </button>
                 ))}
-            {ask.kind === "ending" && <button onClick={() => ask.answer("undo")}>Undo the last move</button>}
+            {ask.kind === "ending" && <button className="actionButton" onClick={() => ask.answer("undo")}>Undo the last move</button>}
           </div>
         )}
         {note && <div className="historyEntry">{note}</div>}
