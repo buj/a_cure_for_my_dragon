@@ -356,28 +356,27 @@ def TestTidyGiveListsOnlyRecipesSomethingCanBeGivenTo: [Test] ! = [test] do {
   }
 } in !
 
-def TestTidyHidesMarlonWhenThereIsNothingToDo: [Test] ! = [test] do {
+def TestTidyNotesMarlonHavingNothingToDo: [Test] ! = [test] do {
   // Recipe 0 wants honey, which isn't held; no rubies, no pages.
   let fish: Types.Dialect = .fish!
   let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (2, 0, 0)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
   let state = NextToMarlon(recipes, Inventory.Empty)
   let marlon: Game.Action = .marlon (0, 8)!
-  let (plain) plainGame = Game.Resume(state)
-  test.check("the game itself offers Marlon", List.Count(plain.actions, box [a] a == marlon) == 1)
-  let ! = Player.Quit((plain) plainGame)
   let (view) tidy = Transformers.Tidy(Game.Resume(state))
-  test.check("Tidy doesn't, in the view", List.Count(view.actions, box [a] a == marlon) == 0)
-  test.check("nor does it offer to go anywhere else less", List.Length(view.actions) + 1 == List.Length(plain.actions))
+  test.check("Marlon is still offered", List.Count(view.actions, box [a] a == marlon) == 1)
+  let before = List.Length(view.history)
   ActTidy((view) tidy, box [a] a == marlon).case {
     .over! => { test.check("the game goes on", .false!) }
     .acted(_) outcome => {
       if {
         outcome is .marlon marlon => {
-          test.check("asking for Marlon gets something else", .false!)
-          let ! = Player.Quit(marlon.leave)
+          let (view) game = marlon.leave
+          test.check("the log says there was nothing to do", List.First(view.history) == .some (view.turn, .nothingToDo .marlon!)!)
+          test.check("one entry more", List.Length(view.history) == before + 1)
+          let ! = Player.Quit((view) game)
         }
         else => {
-          test.check("asking for Marlon gets something else", .true!)
+          test.check("Marlon", .false!)
           let ! = Player.Quit(Player.Finish(outcome))
         }
       }

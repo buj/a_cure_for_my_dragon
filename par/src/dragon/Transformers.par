@@ -80,8 +80,10 @@ export {
   //   no trade is left).
   // - Marlon: giving more of an ingredient than the recipe still needs; an ingredient the character has
   //   none of (or the recipe needs no more of) isn't asked about at all; a recipe nothing can be given
-  //   to isn't listed; and Marlon himself isn't offered when he has nothing to do.
-  // The view's `.actions` lists the same actions `.act` offers.
+  //   to isn't listed.
+  // The market and Marlon are still offered when they have nothing to do; asking for one then adds a
+  // `.nothingToDo` entry, with the reason, to the history in the view (not to the game's state, so it
+  // goes with the transformer: undoing or loading a game drops it).
   dec Tidy : [Game] Game
 
   // Starts from a state, with automatic collecting on or off.
@@ -268,25 +270,33 @@ def Undoable = [start, on] chan outer {
 
 // ---- Tidy ----
 
-// What Tidy offers of the turn's actions.
-dec Wanted : [Game.View, Game.Action] Bool
-def Wanted = [view, action] if {
-  action is .market _ => MarketHelps(view),
-  action is .marlon _ => List.Count(view.recipes, box [recipe] Helps(Character.InventoryOf(view.character), recipe)) > 0,
-  else => .true!,
+// Why an action has nothing to offer, if it hasn't.
+dec Idleness : [Game.View, Game.Action] Option<History.Idle>
+def Idleness = [view, action] if {
+  action is .market _ and MarketHelps(view) == .false! => .some .market!,
+  action is .marlon _ and List.Count(view.recipes, box [recipe] Helps(Character.InventoryOf(view.character), recipe)) == 0 =>
+    .some .marlon!,
+  else => .none!,
 }
 
-dec Offered : [Game.View] List<Game.Action>
-def Offered = [view] do {
-  let shown = List.Filter(view.actions, box [a] Wanted(view, a))
-} in if {
-  List.Length(shown) == 0 => view.actions,
-  else => shown,
-}
+// Entries Tidy added to the history, each with how long the history was when it was added.
+type Notices = List<(Nat, History.Entry)!>
 
-// The view, with the actions Tidy offers.
-dec Tidied : [Game.View] Game.View
-def Tidied = [view] box case {
+// The history with the notices where they were added (the latest first).
+dec WithNotices : [List<History.Entry>, Notices] List<History.Entry>
+def WithNotices = [history, notices] do {
+  let count = List.Length(history)
+} in List.FlatMap(List.Enumerate(history), box [(i) entry] Util.Append(
+  List.FilterMap(notices, box [(length, notice)!] if {
+    Nat.Max(0, count - length) == i => .some notice,
+    else => .none!,
+  }),
+  *(entry),
+))
+
+// The view, with the notices in its history.
+dec Tidied : [Game.View, Notices] Game.View
+def Tidied = [view, notices] box case {
   .turn => view.turn,
   .pos => view.pos,
   .world => view.world,
@@ -296,8 +306,8 @@ def Tidied = [view] box case {
   .wheel => view.wheel,
   .lastCave => view.lastCave,
   .generator => view.generator,
-  .history => view.history,
-  .actions => Offered(view),
+  .history => WithNotices(view.history, notices),
+  .actions => view.actions,
 }
 
 // Whether a trade gains anything: what is gained is not all thrown away for lack of room.
@@ -416,7 +426,7 @@ def Lenient = [<a: data> all, wanted] let free = List.Count(all, wanted) == 0 in
 
 // Walks through the elements `keep` accepts (all of them, if it accepts none), given the list the game
 // sent first. Skips the others in the game's walk.
-dec WalkWhere : [<a: data> List<a>, <k1> Game.Walk<a, k1>, <k2> dual Game.Pick<a, k2>, box [a] Bool] (k1) dual k2
+dec WalkWhere : [<a: data> List<a>, <k1> Game.Walk<a, k1>, <k2> dual Game.Pick<a, k2>, box [a] Bool] (a) (k1) dual k2
 def WalkWhere = [<a: data> all, <k1> walk, <k2> outer, wanted] chan result {
   let keep = Lenient(all, wanted)
   outer(List.Filter(all, keep))
@@ -429,13 +439,14 @@ def WalkWhere = [<a: data> all, <k1> walk, <k2> outer, wanted] chan result {
       outer.loop@pick
     }
     .take => {
+      result(x)
       result(offer.take)
       result <> outer
     }
   }
 }
 
-dec PickWhere : [<a: data, k1> Game.Pick<a, k1>, <k2> dual Game.Pick<a, k2>, box [a] Bool] (k1) dual k2
+dec PickWhere : [<a: data, k1> Game.Pick<a, k1>, <k2> dual Game.Pick<a, k2>, box [a] Bool] (a) (k1) dual k2
 def PickWhere = [<a: data, k1> inner, <k2> outer, keep] let (all) walk = inner in WalkWhere(all, walk, outer, keep)
 
 // A menu of the options `keep` accepts. Hands back the option taken, with what follows it, or what
@@ -516,13 +527,13 @@ def Reveal = [<a: data, k1> inner, <k2> outer] chan result {
 }
 
 // The market: only the trades that gain something.
-dec Market : [<k1> Game.Market<k1>, <k2> dual Game.Market<k2>, Game.View] (k1) dual k2
-def Market = [<k1> inner, <k2> outer, view] chan result {
+dec Market : [<k1> Game.Market<k1>, <k2> dual Game.Market<k2>, Game.View, Notices] (k1) dual k2
+def Market = [<k1> inner, <k2> outer, view, notices] chan result {
   outer.begin@market
   MenuWhere(inner, outer, box [trade] Gains(view, trade)).case {
     .chosen(_) (inner) outer => {
       let (view) inner = inner
-      outer(Tidied(view))
+      outer(Tidied(view, notices))
       outer.loop@market
     }
     .k(inner) outer => {
@@ -550,7 +561,7 @@ def Give = [<k1> inner, <k2> outer, recipe] chan result {
       }
       outer.amount
       outer(resource)
-      let (inner) outer = WalkWhere(all, walk, outer, box [n] n <= need)
+      let (_) (inner) outer = WalkWhere(all, walk, outer, box [n] n <= need)
       inner.loop@give
     }
     .done inner => {
@@ -622,13 +633,13 @@ def Marlon = [<k1> inner, <k2> outer, view] chan result {
   }
 }
 
-// Relay.Outcome, with the market and Marlon tidied.
-dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>, Game.View] (k1) dual k2
-def Outcome = [<k1> inner, <k2> outer, view] chan result {
+// Relay.Outcome, with the market and Marlon tidied (`notices`: for the views the market sends).
+dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>, Game.View, Notices] (k1) dual k2
+def Outcome = [<k1> inner, <k2> outer, view, notices] chan result {
   inner.case {
     .market inner => {
       outer.market
-      let (inner) outer = Market(inner, outer, view)
+      let (inner) outer = Market(inner, outer, view, notices)
       result(inner)
       result <> outer
     }
@@ -692,9 +703,10 @@ def Outcome = [<k1> inner, <k2> outer, view] chan result {
 
 def Tidy = [game] chan outer {
   let game = game
+  let notices: Notices = .end!
   outer.begin@turn
   let (view) rest = game
-  outer(Tidied(view))
+  outer(Tidied(view, notices))
   rest.case {
     .won! => { outer.won! }
     .deadEnd! => { outer.deadEnd! }
@@ -711,8 +723,13 @@ def Tidy = [game] chan outer {
           outer.loop@turn
         }
         .act => {
-          let (outcome) outer = PickWhere(turn.act, outer, box [a] Wanted(view, a))
-          let (game) outer = Outcome(outcome, outer, view)
+          let (action) (outcome) outer = PickWhere(turn.act, outer, box [_] .true!)
+          // Asking for something with nothing to offer is noted in the log.
+          let notices = if {
+            Idleness(view, action) is .some why => .item((List.Length(view.history), (view.turn, .nothingToDo why)!)!) notices,
+            else => notices,
+          }
+          let (game) outer = Outcome(outcome, outer, view, notices)
           outer.loop@turn
         }
       }

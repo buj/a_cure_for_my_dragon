@@ -169,6 +169,7 @@ def Decode = [events] do {
     .emptyChest! => .none!,
     .goldenDie _ => .none!,
     .leftCave _ => .none!,
+    .nothingToDo _ => .none!,
     .won! => .none!,
     .deadEnd! => .none!,
     .moved p => .some (.move p, .nothing!, rolls + 1)!,
