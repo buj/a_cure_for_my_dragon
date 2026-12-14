@@ -1,0 +1,601 @@
+module TransformersTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @game/dragon/Game
+  @game/dragon/Player
+  @game/dragon/Replay
+  @game/dragon/Transformers
+  @rules/dragon/Character
+  @rules/dragon/History
+  @rules/dragon/Inventory
+  @rules/dragon/Recipes
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+}
+
+// Home at (-5, 0); beehive (0, 5), lily pond (-3, 2), mushroom farm (-8, 3).
+dec Base : State
+def Base = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (-3, 2)!, (-8, 3)!, Rng.FromSeed("transformers"))
+
+dec Standing : [Types.Pos, box [Character] Character] State
+def Standing = [pos, change] let f = State.Fields(Base) in f.setPos(pos).setCharacter(change(f.character)).state
+
+dec Goods : [Game.View, Types.Resource] Nat
+def Goods = [view, r] Inventory.GoodsOf(Character.InventoryOf(view.character), r)
+
+// Takes the turn's first action that is `wanted`; finishes what follows with plain defaults.
+dec Act : [Transformers.UndoGame, box [Game.Action] Bool] Transformers.UndoGame
+def Act = [game, wanted] let (view) rest = game in rest.case {
+  .turn turn => let (_) outcome = Player.Choose(turn.act, wanted) in Player.Finish(outcome),
+  .won ending => (view) .won ending,
+  .deadEnd ending => (view) .deadEnd ending,
+}
+
+dec Undo : [Transformers.UndoGame] Transformers.UndoGame
+def Undo = [game] let (view) rest = game in rest.case {
+  .turn turn => turn.undo,
+  .won ending => ending.undo,
+  .deadEnd ending => ending.undo,
+}
+
+dec QuitPlay : [Transformers.UndoGame] !
+def QuitPlay = [game] let (_) rest = game in rest.case {
+  .turn turn => turn.quit,
+  .won ending => ending.quit,
+  .deadEnd ending => ending.quit,
+}
+
+def TestAutoCollect: [Test] ! = [test] do {
+  // At (-4, 1), next to the lily pond at (-3, 2).
+  let state = Standing((-4, 1)!, box [c] c)
+  let (view) game = Transformers.AutoCollect(.true!, Game.Resume(state))
+  test.check("collected on its own, up to the capacity", Goods(view, .waterlily!) == 2)
+  game.case {
+    .turn turn => { let ! = turn.quit }
+    .won! => { test.check("not over", .false!) }
+    .deadEnd! => { test.check("not over", .false!) }
+  }
+  let (view) game = Transformers.AutoCollect(.false!, Game.Resume(state))
+  test.check("not when it's off", Goods(view, .waterlily!) == 0)
+  game.case {
+    .turn turn => {
+      // Turning it on collects at once.
+      let (view) game = turn.autoCollect(.true!)
+      test.check("turned on: collected", Goods(view, .waterlily!) == 2)
+      game.case {
+        .turn turn => { let ! = turn.quit }
+        .won! => { test.check("not over", .false!) }
+        .deadEnd! => { test.check("not over", .false!) }
+      }
+    }
+    .won! => { test.check("not over", .false!) }
+    .deadEnd! => { test.check("not over", .false!) }
+  }
+} in !
+
+def TestUndoAMove: [Test] ! = [test] do {
+  let game = Transformers.Undoable(Base, .true!)
+  let game = Act(game, box [a] a == .move (-4, 1)!)
+  // Arriving next to the lily pond collected its water lilies too (one action with the move).
+  let (view) rest = game
+  test.check("moved, turn 1", view.turn == 1 and view.pos == (-4, 1)!)
+  test.check("auto-collected on arrival", Goods(view, .waterlily!) == 2)
+  let (view) game = Undo((view) rest)
+  test.check("undone: turn 0, at home", view.turn == 0 and view.pos == (-5, 0)!)
+  test.check("undone: no water lilies", Goods(view, .waterlily!) == 0)
+  test.check("undone: the hex is free again", World.Get(view.world, (-4, 1)!) == .some (.plains!, .none!, .no!)!)
+  // Undoing with nothing to undo stays put.
+  let (view) game = Undo((view) game)
+  test.check("nothing more to undo", view.turn == 0 and view.pos == (-5, 0)!)
+  let ! = QuitPlay((view) game)
+} in !
+
+def TestSaveAndLoad: [Test] ! = [test] do {
+  let game = Act(Transformers.Undoable(Base, .true!), box [a] a == .move (-4, 1)!)
+  let (view) rest = game
+  rest.case {
+    .turn turn => {
+      let (saved) game = turn.save
+      let (loaded) other = Transformers.Undoable(saved, .true!)
+      test.check("the saved game loads where it was", loaded.turn == view.turn and loaded.pos == view.pos)
+      test.check("with the same goods", Goods(loaded, .waterlily!) == Goods(view, .waterlily!))
+      let ! = QuitPlay((loaded) other)
+      let ! = QuitPlay(game)
+    }
+    .won ending => {
+      test.check("a turn", .false!)
+      let ! = ending.quit
+    }
+    .deadEnd ending => {
+      test.check("a turn", .false!)
+      let ! = ending.quit
+    }
+  }
+} in !
+
+def TestMarketThroughTheLayers: [Test] ! = [test] do {
+  // Next to the market at (-3, 6), with two honey; a trade goes through both transformers.
+  let state = Standing((-3, 7)!, box [c] Character.Gain(c, Inventory.Goods(.honey!, 2)))
+  let honeyForMushroom: Rules.Trade = (Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1))!
+  let (view) rest = Transformers.Undoable(state, .true!)
+  rest.case {
+    .turn turn => {
+      let (_) outcome = Player.Choose(turn.act, box [a] a == .market (-3, 6)!)
+      if {
+        outcome is .market market => {
+          Player.Select(market, box [t] t == honeyForMushroom).case {
+            .left game => {
+              test.check("traded", .false!)
+              let ! = QuitPlay(game)
+            }
+            .chosen(_) market => {
+              let (_) market = market
+              let (view) game = Player.Leave(market)
+              test.check("traded through both layers", Goods(view, .honey!) == 1 and Goods(view, .mushroom!) == 1)
+              let (view) game = Undo((view) game)
+              test.check("the whole market visit is undone", Goods(view, .honey!) == 2 and Goods(view, .mushroom!) == 0)
+              let ! = QuitPlay((view) game)
+            }
+          }
+        }
+        else => {
+          test.check("a market", .false!)
+          let ! = QuitPlay(Player.Finish(outcome))
+        }
+      }
+    }
+    .won ending => { let ! = ending.quit }
+    .deadEnd ending => { let ! = ending.quit }
+  }
+} in !
+
+def TestUndoAWin: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let done: List<Recipes.Recipe> = *(
+    .finished (fish, 4, (1, 1, 0)!)!,
+    .finished (fish, 3, (1, 1, 0)!)!,
+    .finished (fish, 2, (1, 1, 0)!)!,
+  )
+  let game = Transformers.Undoable(State.Fields(Standing((-4, 0)!, box [c] c)).setRecipes(done).state, .true!)
+  let (view) rest = Act(game, box [a] a == .move (-5, 0)!)
+  rest.case {
+    .won ending => {
+      // The history says how the game ended, on the end of it (the latest first).
+      test.check("the win is the last of the history", List.First(view.history) == .some (1, .won!)!)
+      let (view) game = ending.undo
+      test.check("after undoing the win, back before the last move", view.pos == (-4, 0)!)
+      test.check("and the history doesn't say it ended", List.First(view.history) != .some (1, .won!)!)
+      let ! = QuitPlay((view) game)
+    }
+    .turn turn => {
+      test.check("won", .false!)
+      let ! = turn.quit
+    }
+    .deadEnd ending => {
+      test.check("won", .false!)
+      let ! = ending.quit
+    }
+  }
+} in !
+
+// A won game is saved with how it ended: the state before the winning move, and what the move wrote. From
+// them, the move is played again, and the game is at its ending, with the move to undo (as `Main.LoadEnded`
+// does, and so a replay of a won game ends with the winning move).
+def TestSaveAWin: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let done: List<Recipes.Recipe> = *(
+    .finished (fish, 4, (1, 1, 0)!)!,
+    .finished (fish, 3, (1, 1, 0)!)!,
+    .finished (fish, 2, (1, 1, 0)!)!,
+  )
+  let before = State.Fields(Standing((-4, 0)!, box [c] c)).setRecipes(done).state
+  let game = Act(Transformers.Undoable(before, .true!), box [a] a == .move (-5, 0)!)
+  let (_) rest = game
+  rest.case {
+    .won ending => {
+      let ((state, events)!) ending = ending.save
+      let ! = ending.quit
+      test.check("saved from before the winning move", state == before)
+      let expected: List<History.Entry> = *((1, .moved (-5, 0)!)!, (1, .won!)!)
+      test.check("with the move and the win", events == expected)
+      let (view) rest = Transformers.Undoable(state, .true!)
+      rest.case {
+        .turn turn => {
+          Replay.Ending(view.actions, events).case {
+            .none! => {
+              test.check("the winning move is found again", .false!)
+              let ! = turn.quit
+            }
+            .some(wanted, plan)! => {
+              let (view) rest = Replay.Again(turn.act, wanted, plan)
+              rest.case {
+                .won ending => {
+                  test.check("won again, at home", view.pos == (-5, 0)!)
+                  let (view) game = ending.undo
+                  test.check("and the winning move can be undone", view.pos == (-4, 0)!)
+                  let ! = QuitPlay((view) game)
+                }
+                .turn turn => {
+                  test.check("won again", .false!)
+                  let ! = turn.quit
+                }
+                .deadEnd ending => {
+                  test.check("won again", .false!)
+                  let ! = ending.quit
+                }
+              }
+            }
+          }
+        }
+        .won ending => {
+          test.check("not over before the winning move", .false!)
+          let ! = ending.quit
+        }
+        .deadEnd ending => {
+          test.check("not over before the winning move", .false!)
+          let ! = ending.quit
+        }
+      }
+    }
+    .turn turn => {
+      test.check("won", .false!)
+      let ! = turn.quit
+    }
+    .deadEnd ending => {
+      test.check("won", .false!)
+      let ! = ending.quit
+    }
+  }
+} in !
+
+def TestHistoryFollowsUndo: [Test] ! = [test] do {
+  let game = Transformers.Undoable(Base, .true!)
+  let (view) game = game
+  // The setup: the start, and the three buildings.
+  test.check("the setup is in the history", List.Length(view.history) == 4)
+  let game = Act((view) game, box [a] a == .move (-4, 1)!)
+  let (view) rest = game
+  // The move, and the water lilies collected on arrival (the latest first).
+  test.check("the move and the collect are added", List.Length(view.history) == 6)
+  test.check("the latest is the collect", List.First(view.history) == .some (1, .collected .waterlily!)!)
+  test.check("before it, the move", List.First(List.Drop(view.history, 1)) == .some (1, .moved (-4, 1)!)!)
+  let (view) game = Undo((view) rest)
+  test.check("undone: the history is as before", List.Length(view.history) == 4)
+  let ! = QuitPlay((view) game)
+} in !
+
+// ---- Tidy ----
+
+// Takes the turn's first action that is `wanted` (the first one offered, if none is).
+dec ActTidy : [Game.Game, box [Game.Action] Bool] either { .acted(Game.View) Game.Outcome<Game.Game>, .over! }
+def ActTidy = [game, wanted] let (view) rest = game in rest.case {
+  .won! => .over!,
+  .deadEnd! => .over!,
+  .turn turn => let (_) outcome = Player.Choose(turn.act, wanted) in .acted(view) outcome,
+}
+
+// Next to Marlon at (0, 8), holding `goods` and `rubies`, with these recipes.
+dec NextToMarlon : [List<Recipes.Recipe>, Inventory.Inventory] State
+def NextToMarlon = [recipes, goods] do {
+  let f = State.Fields(Standing((1, 8)!, box [c] c))
+  let character = Character.WithInventory(Character.WithSkill(Character.WithSkill(f.character, .heftyPockets!), .negotiation!), goods)
+} in f.setCharacter(Character.WithArtifact(character, .leatherBackpack!)).setRecipes(recipes).state
+
+def TestTidyGiveIsCappedAndSkipsWhatIsNotGiven: [Test] ! = [test] do {
+  // Recipe 0 needs 3 mushrooms and 1 waterlily; the character holds 4 mushrooms and no waterlily.
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (0, 3, 1)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let state = NextToMarlon(recipes, Inventory.Goods(.mushroom!, 4))
+  ActTidy(Transformers.Tidy(Game.Resume(state)), box [a] a == .marlon (0, 8)!).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.give, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 takes ingredients", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(resource) amounts => {
+                  test.check("only the mushrooms are asked about", resource == .mushroom!)
+                  let (offered) walk = amounts
+                  test.check("no more than the 3 needed", offered == *(0, 1, 2, 3))
+                  let (_) give = Player.Take(offered, walk, box [n] n == 3)
+                  give.loop
+                }
+                .done(recipe) marlon => {
+                  let (_) marlon = marlon
+                  test.check("three mushrooms given, the waterlily still wanted", recipe == .collecting (fish, 4, (0, 3, 1)!, (0, 3, 0)!)!)
+                  let (view) game = marlon.leave
+                  test.check("one mushroom left", Goods(view, .mushroom!) == 1)
+                  let ! = Player.Quit((view) game)
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestTidyGiveWithNothingToGiveAsksNothing: [Test] ! = [test] do {
+  // Recipe 0 needs honey and waterlilies, recipe 1 mushrooms; only mushrooms are held.
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (2, 0, 1)!, (0, 0, 0)!)!, .collecting (fish, 4, (0, 2, 1)!, (0, 0, 0)!)!, .unknown (2, 3)!)
+  let state = NextToMarlon(recipes, Inventory.Goods(.mushroom!, 2))
+  ActTidy(Transformers.Tidy(Game.Resume(state)), box [a] a == .marlon (0, 8)!).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          let (listed) menu = marlon.give
+          test.check("both recipes are listed", listed == *(0, 1))
+          Player.Select((listed) menu, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 can be chosen", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(_) amounts => {
+                  test.check("nothing is asked", .false!)
+                  let (_) give = Player.Choose(amounts, box [_] .true!)
+                  give.loop
+                }
+                .done(_) marlon => {
+                  let (_) marlon = marlon
+                  let (view) game = marlon.leave
+                  test.check("the game logs that nothing was given", List.First(view.history) == .some (view.turn, .gave(0, (0, 0, 0)!)!)!)
+                  let ! = Player.Quit((view) game)
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestTidyNotesMarlonHavingNothingToDo: [Test] ! = [test] do {
+  // Recipe 0 wants honey, which isn't held; no rubies, no pages.
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (2, 0, 0)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let state = NextToMarlon(recipes, Inventory.Empty)
+  let marlon: Game.Action = .marlon (0, 8)!
+  let (view) tidy = Transformers.Tidy(Game.Resume(state))
+  test.check("Marlon is still offered", List.Count(view.actions, box [a] a == marlon) == 1)
+  let before = List.Length(view.history)
+  ActTidy((view) tidy, box [a] a == marlon).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          let (view) game = marlon.leave
+          test.check("the log says there was nothing to do", List.First(view.history) == .some (view.turn, .nothingToDo .marlon!)!)
+          test.check("one entry more", List.Length(view.history) == before + 1)
+          let ! = Player.Quit((view) game)
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestTidyMarketLeavesOutTradesThatGainNothing: [Test] ! = [test] do {
+  // Next to the market at (-3, 6), with a honey and two mushrooms (the most that fits).
+  let state = Standing((-3, 7)!, box [c] Character.Gain(c, Inventory.Add(Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 2))))
+  let wasted: Rules.Trade = (Inventory.Goods(.honey!, 1), Inventory.Goods(.mushroom!, 1))!
+  let useful: Rules.Trade = (Inventory.Goods(.honey!, 1), Inventory.Goods(.waterlily!, 1))!
+  let (view) plain = Game.Resume(state)
+  let ! = Player.Quit((view) plain)
+  ActTidy(Transformers.Tidy(Game.Resume(state)), box [a] a == .market (-3, 6)!).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .market market => {
+          let (trades) menu = market
+          test.check("a trade that gains is offered", List.Contains(trades, useful))
+          test.check("one that gains nothing is not", List.Contains(trades, wasted) == .false!)
+          let ! = Player.Quit(Player.Leave((trades) menu))
+        }
+        else => {
+          test.check("the market", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestTidyMarlonKeepsTrackOfIngredientsRevealed: [Test] ! = [test] do {
+  // Recipe 0's ingredients are not known yet; the character holds two of every good and the pages
+  // to reveal them. After revealing them, giving offers at most what the recipe needs.
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.dialect (fish, 2)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let goods = Inventory.Add(Inventory.Add(Inventory.Goods(.honey!, 2), Inventory.Goods(.mushroom!, 2)), Inventory.Add(Inventory.Goods(.waterlily!, 2), Inventory.TranslatedPages(fish, 2)))
+  let state = NextToMarlon(recipes, goods)
+  ActTidy(Transformers.Tidy(Game.Resume(state)), box [a] a == .marlon (0, 8)!).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.revealIngredients, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 can be revealed", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) rolls => {
+              let (pair) rolls = Player.Keep(rolls)
+              let (first) rolls = Player.Keep(rolls)
+              let (second) marlon = Player.Keep(rolls)
+              let (_) marlon = marlon
+              let (honey, mushroom, waterlily)! = Inventory.NoResources
+              let (a, b)! = pair
+              let required = Inventory.SetResource(Inventory.SetResource(Inventory.NoResources, a, first), b, second)
+              Player.Select(marlon.give, box [i] i == 0).case {
+                .left marlon => {
+                  test.check("recipe 0 takes ingredients", .false!)
+                  let ! = Player.Quit(marlon.leave)
+                }
+                .chosen(_) give => {
+                  give.begin.case {
+                    .amount(resource) amounts => {
+                      let (offered) walk = amounts
+                      let need = Inventory.GetResource(required, resource)
+                      test.check("at most what the recipe needs (and is held)", offered == Util.Append(*(0), Nat.Range(1, Nat.Min(2, need) + 1)))
+                      let (_) give = Player.Take(offered, walk, box [n] n == 0)
+                      give.loop
+                    }
+                    .done(_) marlon => {
+                      let (_) marlon = marlon
+                      let ! = Player.Quit(marlon.leave)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestTidyOffersMarlonAndMarketWithNothingToDo: [Test] ! = [test] do {
+  // With nothing at all (no rubies, goods or pages) the game offers neither Marlon nor the market; Tidy
+  // does, and notes in the log why there was nothing to do when one is asked for.
+  let recipes: List<Recipes.Recipe> = *(.unknown (4, 1)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let marlon: Game.Action = .marlon (0, 8)!
+  let state = NextToMarlon(recipes, Inventory.Empty)
+  let (plain) plainGame = Game.Resume(state)
+  test.check("the game doesn't offer Marlon", List.Count(plain.actions, box [a] a == marlon) == 0)
+  let ! = Player.Quit((plain) plainGame)
+  let (view) tidy = Transformers.Tidy(Game.Resume(state))
+  test.check("Tidy does", List.Count(view.actions, box [a] a == marlon) == 1)
+  ActTidy((view) tidy, box [a] a == marlon).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          let (view) game = marlon.leave
+          test.check("the log says why", List.First(view.history) == .some (view.turn, .nothingToDo .marlon!)!)
+          let ! = Player.Quit((view) game)
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+  // The market at (-3, 6).
+  let state = Standing((-3, 7)!, box [c] Character.WithInventory(c, Inventory.Empty))
+  let market: Game.Action = .market (-3, 6)!
+  let (view) tidy = Transformers.Tidy(Game.Resume(state))
+  test.check("Tidy offers the market", List.Count(view.actions, box [a] a == market) == 1)
+  ActTidy((view) tidy, box [a] a == market).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .market trades => {
+          let (listed) menu = trades
+          test.check("no trades", listed == .end!)
+          let (view) game = Player.Leave((listed) menu)
+          test.check("the log says why", List.First(view.history) == .some (view.turn, .nothingToDo .market!)!)
+          let ! = Player.Quit((view) game)
+        }
+        else => {
+          test.check("the market", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !
+
+def TestTidyGiveInTwoRounds: [Test] ! = [test] do {
+  // Recipe 0 needs 3 mushrooms; give 1, then the next give is capped at the 2 still needed.
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (0, 3, 0)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let state = NextToMarlon(recipes, Inventory.Goods(.mushroom!, 4))
+  ActTidy(Transformers.Tidy(Game.Resume(state)), box [a] a == .marlon (0, 8)!).case {
+    .over! => { test.check("the game goes on", .false!) }
+    .acted(_) outcome => {
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.give, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 takes ingredients", .false!)
+              let ! = Player.Quit(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(_) amounts => {
+                  let (offered) walk = amounts
+                  test.check("first round: up to 3", offered == *(0, 1, 2, 3))
+                  let (_) give = Player.Take(offered, walk, box [n] n == 1)
+                  give.loop
+                }
+                .done(_) marlon => {
+                  let (_) marlon = marlon
+                  Player.Select(marlon.give, box [i] i == 0).case {
+                    .left marlon => {
+                      test.check("still takes ingredients", .false!)
+                      let ! = Player.Quit(marlon.leave)
+                    }
+                    .chosen(_) give => {
+                      give.begin.case {
+                        .amount(_) amounts => {
+                          let (offered) walk = amounts
+                          test.check("second round: up to the 2 still needed", offered == *(0, 1, 2))
+                          let (_) give = Player.Take(offered, walk, box [n] n == 0)
+                          give.loop
+                        }
+                        .done(_) marlon => {
+                          let (_) marlon = marlon
+                          let ! = Player.Quit(marlon.leave)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = Player.Quit(Player.Finish(outcome))
+        }
+      }
+    }
+  }
+} in !

@@ -1,0 +1,223 @@
+module BotTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/Test
+  @rules/dragon/Character
+  @rules/dragon/Inventory
+  @rules/dragon/Recipes
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/World
+  @game/dragon/Game
+  @game/dragon/Player
+  @game/dragon/Transformers
+  @bot/bot/Assist
+  @bot/bot/Bot
+  @bot/bot/Plan
+  @app/dragon/Main
+}
+
+// The bot's decisions in set-up situations, and whole games played by it.
+
+// Home at (-5, 0); beehive (0, 5), lily pond (4, 8), mushroom farm (-8, 3).
+dec Base : State
+def Base = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed("test"))
+
+// The base game with the player at `pos`, holding `items` too.
+dec Standing : [Types.Pos, Inventory] State
+def Standing = [pos, items] let f = State.Fields(Base) in f.setPos(pos).setCharacter(Character.Gain(f.character, items)).state
+
+// What the bot decides in a state, among the actions the game offers there.
+dec DecideIn : [State] Plan.Advice
+def DecideIn = [state] Plan.Decide(state, Game.Actions(state))
+
+def TestKnownHidesTheDice: [Test] ! = [test] do {
+  let (view) game = Game.Resume(Base)
+  let known = Plan.Known(view)
+  test.check("the bot's state is the game's, but for the dice", State.Fields(known).setRng(0).state == State.Fields(Base).setRng(0).state)
+  test.check("the dice are hidden", State.Fields(known).rng == 0)
+  let ! = Player.Quit((view) game)
+} in !
+
+def TestSetUpChoicesAreWhatTheBotPlays: [Test] ! = [test] do {
+  let picks = Bot.SetUpChoices(World.Default)
+  let (view) game = Bot.SetUp(Game.NewGame("bot choices"))
+  test.check("the game starts where the choices say", view.pos == picks.start)
+  let ! = Player.Quit((view) game)
+} in !
+
+def TestRandomSetUpIsFromTheSeed: [Test] ! = [test] do {
+  let a = Main.RandomSetUp("random one")
+  let b = Main.RandomSetUp("random one")
+  let world = World.Default
+  test.check("the same seed gives the same setup", (a.start, a.beehive, a.lilyPond, a.mushroomFarm)! == (b.start, b.beehive, b.lilyPond, b.mushroomFarm)!)
+  test.check("it starts at a banner", List.Contains(Rules.StartCandidates(world), a.start))
+  test.check("the beehive is on a mountain", List.Contains(Rules.BuildingSites(world, .honey!), a.beehive))
+  test.check("the lily pond is on a lake", List.Contains(Rules.BuildingSites(world, .waterlily!), a.lilyPond))
+  test.check("the mushroom farm is in a forest", List.Contains(Rules.BuildingSites(world, .mushroom!), a.mushroomFarm))
+  let starts = List.Map(*("a", "b", "c", "d", "e", "f", "g", "h"), box [seed] Main.RandomSetUp(seed).start)
+  test.check("other seeds give other setups", List.Length(List.Dedup(starts)) > 1)
+} in !
+
+def TestRevealsADialectAtMarlon: [Test] ! = [test] do {
+  // Next to Marlon, with the ruby recipe 0 costs.
+  let (action, _, reason)! = DecideIn(Standing((1, 8)!, Inventory.Rubies(0)))
+  test.check("visits Marlon", action == .marlon (0, 8)!)
+  test.check("for Marlon", reason == .marlon!)
+} in !
+
+def TestLearnsHeftyPockets: [Test] ! = [test] do {
+  // At the sage who teaches Hefty Pockets, with a raw page and two rubies.
+  let state = Standing((0, 4)!, Inventory.RawPages(.bird!, 1))
+  let plan = Plan.SagePlan(state, .withChimney!)
+  test.check("translates the page and learns Hefty Pockets", plan == *((.bird!, .some .heftyPockets!)!))
+  let (action, _, _)! = DecideIn(state)
+  test.check("visits the sage", action == .sage((0, 3)!, .withChimney!)!)
+} in !
+
+def TestLearnsWoodlandExplorer: [Test] ! = [test] do {
+  // At the sage who teaches Woodland Explorer, with Hefty Pockets and Spelunking learned already, a
+  // raw page and two rubies. (Three villages stand in forest, out of reach without it.)
+  let state = Standing((5, 12)!, Inventory.RawPages(.bird!, 1))
+  let f = State.Fields(state)
+  let state = f.setCharacter(Character.WithSkill(Character.WithSkill(f.character, .heftyPockets!), .spelunking!)).state
+  test.check("translates the page and learns Woodland Explorer",
+    Plan.SagePlan(state, .smoothRoof!) == *((.bird!, .some .woodlandExplorer!)!))
+} in !
+
+def TestSavesMarlonForBiggerVisits: [Test] ! = [test] do {
+  // At the start, with two rubies: revealing one dialect isn't worth one of the six hexes next to
+  // Marlon, so the bot heads elsewhere.
+  let (_, _, reason)! = DecideIn(Base)
+  test.check("not for Marlon", reason != .marlon!)
+} in !
+
+def TestDoesntStopNextToMarlonOnTheWay: [Test] ! = [test] do {
+  // South of Marlon, heading north to the sage who teaches Hefty Pockets.
+  let (action, _, reason)! = DecideIn(Standing((1, 10)!, Inventory.RawPages(.bird!, 1)))
+  test.check("for the sage", reason == .sage!)
+  let target = if { action is .move p => p, else => (0, 8)! }
+  test.check("moves, not next to Marlon", not Types.AreAdjacent(target, (0, 8)!))
+} in !
+
+def TestSellsSpareGoods: [Test] ! = [test] do {
+  // At a market with no rubies and spare goods.
+  let state = State.Fields(Standing((-3, 7)!, Inventory.Goods(.honey!, 2))).setCharacter(
+    Character.WithInventory(Character.Initial, Inventory.Goods(.honey!, 2))).state
+  test.check("sells two honey for a ruby", Plan.MarketPlan(state) == *((Inventory.Goods(.honey!, 2), Inventory.Rubies(1))!))
+} in !
+
+def TestKeepsAWayOnwards: [Test] ! = [test] do {
+  // From the start, the bot's move leaves it somewhere it can move on from.
+  let (action, _, _)! = DecideIn(Base)
+  test.check("moves", action is .move _)
+  let target = if { action is .move p => p, else => (0, 0)! }
+  let after = Rules.MoveTo(Base, target)
+  test.check("and can move on", if { after is .some s => Rules.Destinations(s) != .end!, else => .false! })
+} in !
+
+def TestGoesHomeToWin: [Test] ! = [test] do {
+  // All potions made, one step from home.
+  let fish: Types.Dialect = .fish!
+  let done: List<Recipes.Recipe> = *(
+    .finished (fish, 4, (1, 1, 0)!)!,
+    .finished (fish, 3, (1, 1, 0)!)!,
+    .finished (fish, 2, (1, 1, 0)!)!,
+  )
+  let result = Bot.Play(20, Game.Resume(State.Fields(Standing((-4, 1)!, Inventory.Empty)).setRecipes(done).state))
+  test.check("wins at once", result == .won 1)
+} in !
+
+def TestHintsAndPlaysInTheBrowserGame: [Test] ! = [test] do {
+  let game = Assist.Assist(Transformers.Undoable(Base, .true!))
+  let (view) rest = game
+  rest.case {
+    .won _ => { test.check("a turn", .false!) }
+    .deadEnd _ => { test.check("a turn", .false!) }
+    .turn turn => {
+      let (advice) game = turn.hint
+      let (action, _, _)! = advice
+      test.check("the hint is an offered action", List.Contains(view.actions, action))
+      let (view) rest = game
+      test.check("a hint changes nothing", view.turn == 0)
+      rest.case {
+        .won _ => { test.check("a turn", .false!) }
+        .deadEnd _ => { test.check("a turn", .false!) }
+        .turn turn => {
+          let (view) rest = turn.bot
+          test.check("the bot moved (the history says so)", List.Any(view.history, box [(_, event)!] event is .moved _))
+          test.check("a turn later", view.turn == 1)
+          rest.case {
+            .won _ => { test.check("a turn", .false!) }
+            .deadEnd _ => { test.check("a turn", .false!) }
+            .turn turn => { turn.quit }
+          }
+        }
+      }
+    }
+  }
+} in !
+
+def TestPlaysOn: [Test] ! = [test] do {
+  // The first 40 actions of a game the bot sets up. (Whole games: `par run bot/Runs` in par-bot.)
+  let result = Bot.Play(40, Bot.SetUp(Game.NewGame("bot test")))
+  test.check("still playing, some turns in", if { result is .gaveUp turn => turn >= 10, else => .false! })
+} in !
+
+dec QuitAssisted : [Assist.Assisted] !
+def QuitAssisted = [game] let (_) rest = game in rest.case {
+  .turn turn => turn.quit,
+  .won ending => ending.quit,
+  .deadEnd ending => ending.quit,
+}
+
+// What the browser plays has the game's Tidy under it: giving to Marlon offers no more than a recipe needs.
+def TestBrowserGameCapsGivenIngredients: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (0, 2, 0)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let f = State.Fields(Standing((1, 8)!, Inventory.Goods(.mushroom!, 2)))
+  let character = Character.Gain(Character.WithArtifact(Character.WithSkill(f.character, .heftyPockets!), .leatherBackpack!), Inventory.Goods(.mushroom!, 2))
+  let state = f.setCharacter(character).setRecipes(recipes).state
+  let (view) rest = Main.Load(state)
+  rest.case {
+    .turn turn => {
+      let (_) outcome = Player.Choose(turn.act, box [a] a == .marlon (0, 8)!)
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.give, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 takes ingredients", .false!)
+              let ! = QuitAssisted(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(_) amounts => {
+                  let (offered) walk = amounts
+                  test.check("no more than the 2 needed (4 are held)", offered == *(0, 1, 2))
+                  let (_) give = Player.Take(offered, walk, box [n] n == 0)
+                  give.loop
+                }
+                .done(_) marlon => {
+                  let (_) marlon = marlon
+                  let ! = QuitAssisted(marlon.leave)
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = QuitAssisted(Player.Finish(outcome))
+        }
+      }
+    }
+    .won ending => { let ! = ending.quit }
+    .deadEnd ending => { let ! = ending.quit }
+  }
+} in !

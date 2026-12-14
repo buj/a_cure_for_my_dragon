@@ -1,5 +1,9 @@
 node_modules
-build
 *.pdf
-*.txt
-*.svg
+/host/target
+/host/pkg
+/par/compiled.pvm
+/par-tests/*/compiled.pvm
+/par-app/compiled.pvm
+/par-bot/compiled.pvm
+/par-rules/compiled.pvm
