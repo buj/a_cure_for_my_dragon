@@ -686,7 +686,7 @@ def VillageWeight = [state, p] do {
   .none! => 0,
   .some village => if {
     // Looking at what a village sells is only for a page that could be wanted.
-    Pages.NeedsReveal(village) => if { pages == .end! or not PagesWanted(state) => 0, else => 25 },
+    Pages.NeedsReveal(village) => if { pages == .end! or Settled(state) => 0, else => 25 },
     Pages.OnSale(village) is .some((d, good)!, price, _)! and WantsPage(state, d, price)
       and Inventory.GoodsOf(inv, good) >= price => if {
       Shortfall(state, d) > 0 => 60,
@@ -695,16 +695,6 @@ def VillageWeight = [state, p] do {
     },
     else => 0,
   },
-}
-
-// Whether any page is still worth fetching: a needed one is missing, an unknown recipe may still
-// want pages the bot doesn't hold yet, or a spare is wanted to learn a skill with.
-dec PagesWanted : [State] Bool
-def PagesWanted = [state] if {
-  TotalShortfall(state) > 0 => .true!,
-  SpecLimit(state) > 0 and SpecHeld(state) <= SpecLimit(state) => .true!,
-  WantedSkills(state) != .end! and RawPages(state) == 0 => .true!,
-  else => .false!,
 }
 
 // What a barrel is worth: its rubies (as many as fit), and a little for goods.
@@ -790,7 +780,7 @@ def CollectWeight = [state, r] do {
     // To sell: only while there's room for the rubies.
     // Goods to sell: the more rubies are missing (and the fewer goods held can make them), the more.
     RubyDemand(state) > Rubies(state) and Rubies(state) < capacity => if {
-      2 * HeldGoods(state) < RubyShortage(state) => 55,
+      Settled(state) and 2 * HeldGoods(state) < RubyShortage(state) => 55,
       else => 30,
     },
     else => 6,
