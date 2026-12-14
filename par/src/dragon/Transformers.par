@@ -79,8 +79,8 @@ export {
   // - Market: a trade whose gain would all be thrown away for lack of room (and the market itself, when
   //   no trade is left).
   // - Marlon: giving more of an ingredient than the recipe still needs; an ingredient the character has
-  //   none of (or the recipe needs no more of) isn't asked about at all. A recipe nothing can be
-  //   given to is still listed; choosing it asks nothing, and the log says there was nothing to give.
+  //   none of (or the recipe needs no more of) isn't asked about at all. Every recipe that still needs
+  //   ingredients is listed, even if nothing can be given to it (the game's log says nothing was given).
   // The market and Marlon are still offered when they have nothing to do; asking for one then adds a
   // `.nothingToDo` entry, with the reason, to the history in the view (not to the game's state, so it
   // goes with the transformer: undoing or loading a game drops it).
@@ -638,17 +638,14 @@ def Give = [<k1> inner, <k2> outer, recipe] chan result {
 
 // Marlon, keeping track of the recipes and the goods through what he does, since the view is from the
 // start of the turn.
-dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>, Game.View, Notices] (Notices) (k1) dual k2
-def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
-  // How many entries the history has had since the start of the turn, as far as this knows.
-  let added = 0
+dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>, Game.View] (k1) dual k2
+def Marlon = [<k1> inner, <k2> outer, view] chan result {
   let recipes = view.recipes
   let goods = Character.InventoryOf(view.character)
   outer.begin@marlon
   outer.case {
     .leave => {
       let inner = inner.leave
-      result(notices)
       result(inner)
       result <> outer
     }
@@ -657,7 +654,6 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
       Relay.Menu(inner, outer).case {
         .chosen(inner) outer => {
           let (inner) outer = Relay.Reveal(inner, outer)
-          let added = added + 1
           outer.loop@marlon
         }
         .k(inner) outer => {
@@ -672,7 +668,6 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
           let (pair) (inner) outer = Reveal(inner, outer)
           let (first) (inner) outer = Reveal(inner, outer)
           let (second) (inner) outer = Reveal(inner, outer)
-          let added = added + 1
           let recipes = Util.ReplaceAt(recipes, index, Collect(Util.At(recipes, index, .unknown (0, 0)!), pair, first, second))
           outer.loop@marlon
         }
@@ -686,13 +681,7 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
       MenuWhere(inner, outer, box [_] .true!).case {
         .chosen(index) (inner) outer => {
           let before = Util.At(recipes, index, .unknown (0, 0)!)
-          // Nothing to give: the questions are skipped, and the log says so.
-          let notices = if {
-            Giveable(goods, before) == .false! => .item((List.Length(view.history) + added, (view.turn, .nothingToDo .give!)!)!) notices,
-            else => notices,
-          }
           let (after) (inner) outer = Give(inner, outer, before)
-          let added = added + 1
           let recipes = Util.ReplaceAt(recipes, index, after)
           let goods = Spend(goods, before, after)
           outer.loop@marlon
@@ -706,20 +695,18 @@ def Marlon = [<k1> inner, <k2> outer, view, notices] chan result {
 }
 
 // Relay.Outcome, with the market and Marlon tidied (`notices`: for the views the market sends).
-dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>, Game.View, Notices] (Notices) (k1) dual k2
+dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>, Game.View, Notices] (k1) dual k2
 def Outcome = [<k1> inner, <k2> outer, view, notices] chan result {
   inner.case {
     .market inner => {
       outer.market
       let (inner) outer = Market(inner, outer, view, notices)
-      result(notices)
       result(inner)
       result <> outer
     }
     .marlon inner => {
       outer.marlon
-      let (notices) (inner) outer = Marlon(inner, outer, view, notices)
-      result(notices)
+      let (inner) outer = Marlon(inner, outer, view)
       result(inner)
       result <> outer
     }
@@ -727,14 +714,12 @@ def Outcome = [<k1> inner, <k2> outer, view, notices] chan result {
       outer.built
       let (x1) inner = inner
       outer(x1)
-      result(notices)
       result(inner)
       result <> outer
     }
     .cave inner => {
       outer.cave
       let (inner) outer = Relay.Cave(inner, outer)
-      result(notices)
       result(inner)
       result <> outer
     }
@@ -742,41 +727,35 @@ def Outcome = [<k1> inner, <k2> outer, view, notices] chan result {
       outer.collected
       let (x2) inner = inner
       outer(x2)
-      result(notices)
       result(inner)
       result <> outer
     }
     .merchant inner => {
       outer.merchant
       let (inner) outer = Relay.Merchant(inner, outer)
-      result(notices)
       result(inner)
       result <> outer
     }
     .moved inner => {
       outer.moved
-      result(notices)
       result(inner)
       result <> outer
     }
     .portal inner => {
       outer.portal
       let (inner) outer = Relay.Pick(inner, outer)
-      result(notices)
       result(inner)
       result <> outer
     }
     .sage inner => {
       outer.sage
       let (inner) outer = Relay.Sage(inner, outer)
-      result(notices)
       result(inner)
       result <> outer
     }
     .village inner => {
       outer.village
       let (inner) outer = Relay.Village(inner, outer)
-      result(notices)
       result(inner)
       result <> outer
     }
@@ -813,7 +792,7 @@ def Tidy = [game] chan outer {
               Idleness(view, action) is .some why => .item((List.Length(view.history), (view.turn, .nothingToDo why)!)!) notices,
               else => notices,
             }
-            let (notices) (game) outer = Outcome(outcome, outer, view, notices)
+            let (game) outer = Outcome(outcome, outer, view, notices)
             outer.loop@turn
           }
           // The game doesn't offer it: there is nothing to do there, and the log says so.

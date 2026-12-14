@@ -333,7 +333,7 @@ def TestTidyGiveIsCappedAndSkipsWhatIsNotGiven: [Test] ! = [test] do {
   }
 } in !
 
-def TestTidyGiveWithNothingToGiveAsksNothingAndSaysSo: [Test] ! = [test] do {
+def TestTidyGiveWithNothingToGiveAsksNothing: [Test] ! = [test] do {
   // Recipe 0 needs honey and waterlilies, recipe 1 mushrooms; only mushrooms are held.
   let fish: Types.Dialect = .fish!
   let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (2, 0, 1)!, (0, 0, 0)!)!, .collecting (fish, 4, (0, 2, 1)!, (0, 0, 0)!)!, .unknown (2, 3)!)
@@ -359,8 +359,7 @@ def TestTidyGiveWithNothingToGiveAsksNothingAndSaysSo: [Test] ! = [test] do {
                 }
                 .done(_) marlon => {
                   let (view) game = marlon.leave
-                  // (The game's own entry, that nothing was given, is the latest.)
-                  test.check("the log says there was nothing to give", List.First(List.Drop(view.history, 1)) == .some (view.turn, .nothingToDo .give!)!)
+                  test.check("the game logs that nothing was given", List.First(view.history) == .some (view.turn, .gave(0, (0, 0, 0)!)!)!)
                   let ! = Player.Quit((view) game)
                 }
               }

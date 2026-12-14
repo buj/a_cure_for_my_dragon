@@ -22,7 +22,7 @@ keeping or rerolling dice, and quitting.
 - `Tidy` serves the same game with the options that do nothing left out (the same protocol, so it goes
   under the others): market trades whose gain would all be thrown away for lack of room; when giving to
   Marlon, more of an ingredient than the recipe still needs, ingredients that can't be given (they aren't
-  asked about at all; if none can be given, the log says so). Marlon and the market are still offered when
+  asked about at all). Marlon and the market are still offered when
   they have nothing to do; asking for one adds a `.nothingToDo` entry (with the reason) to the view's
   history. The game's own definition still allows all of these.
 - `Undoable` wraps AutoCollect (and puts Tidy under it). It remembers the state before each of the player's actions, and adds

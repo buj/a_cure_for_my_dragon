@@ -104,9 +104,7 @@ function eventLines(e: HistoryEvent): string[] {
       return [
         e.why === "market"
           ? "The market has nothing to offer: no trade would gain anything, there is no room for what you would get."
-          : e.why === "marlon"
-            ? "Marlon has nothing to do for you: no recipe you can pay to reveal, and none you hold ingredients for."
-            : "You have nothing to give Marlon: none of the ingredients that recipe still needs.",
+          : "Marlon has nothing to do for you: no recipe you can pay to reveal, and none you hold ingredients for.",
       ];
     case "leftCave":
       return [ask("Leave the cave: where do you come out?", posStr(e.to))];

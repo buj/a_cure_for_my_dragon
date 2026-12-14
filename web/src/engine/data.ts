@@ -372,7 +372,7 @@ export type HistoryEvent =
   | { kind: "artifact"; artifact: Artifact }
   | { kind: "emptyChest" }
   // Asked for an interaction that had nothing to offer (added by the game's session transformer).
-  | { kind: "nothingToDo"; why: "market" | "marlon" | "give" }
+  | { kind: "nothingToDo"; why: "market" | "marlon" }
   | { kind: "leftCave" | "portal"; from: Position; to: Position }
   // How the game ended (the game says so at the end of the history once it has).
   | { kind: "won" | "deadEnd" };
@@ -488,7 +488,7 @@ export function historyEntry(raw: Raw): HistoryEntry {
       break;
     case "nothingToDo": {
       const why = either(value).tag;
-      if (why !== "market" && why !== "marlon" && why !== "give") return fail("History.Idle", value);
+      if (why !== "market" && why !== "marlon") return fail("History.Idle", value);
       event = { kind: "nothingToDo", why };
       break;
     }
