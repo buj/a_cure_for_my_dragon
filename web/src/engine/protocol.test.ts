@@ -240,14 +240,14 @@ class RandomPlayer {
       const r = await this.menu(s, i >= 2 ? 1 : 0.2);
       if ("left" in r) return r.left;
       this.note("translated");
-      const teaching = await r.chosen.next();
+      const teaching = await r.chosen.receive()[1].next();
       if (teaching.kind === "nothing") {
         s = teaching.rest;
         continue;
       }
       const learn = await this.menu(teaching.rest, 0.2);
       if ("chosen" in learn) this.note("learned");
-      s = "chosen" in learn ? learn.chosen : learn.left;
+      s = "chosen" in learn ? learn.chosen.receive()[1] : learn.left;
     }
   }
 
@@ -256,7 +256,7 @@ class RandomPlayer {
       const s = await g.next();
       if (s.kind === "done") {
         this.note(s.value.dialect !== null && "finished" in s.value ? "finishedRecipe" : "gave");
-        return s.rest;
+        return s.rest.receive()[1];
       }
       g = await this.pick(s.rest);
     }
@@ -270,14 +270,14 @@ class RandomPlayer {
         if ("left" in r) m = r.left;
         else {
           this.note("dialect");
-          m = await this.roll(r.chosen);
+          m = (await this.roll(r.chosen)).receive()[1];
         }
       } else if (service === "revealIngredients") {
         const r = await this.menu(m.revealIngredients(), 0.1);
         if ("left" in r) m = r.left;
         else {
           this.note("ingredients");
-          m = await this.roll(await this.roll(await this.roll(r.chosen)));
+          m = (await this.roll(await this.roll(await this.roll(r.chosen)))).receive()[1];
         }
       } else {
         const r = await this.menu(m.give(), 0.1);
@@ -305,21 +305,21 @@ class RandomPlayer {
         return this.marlon(h.rest);
       case "village": {
         const v = await h.rest.next();
-        if (v.kind === "revealed") return this.roll(v.rest);
+        if (v.kind === "revealed") return (await this.roll(v.rest)).receive()[1];
         this.note("boughtPage");
-        const after = await v.rest.next();
-        return after.kind === "revealed" ? this.roll(after.rest) : after.rest;
+        const after = await v.rest.receive()[1].next();
+        return after.kind === "revealed" ? (await this.roll(after.rest)).receive()[1] : after.rest;
       }
       case "cave": {
-        const path = await this.roll(h.rest);
-        if (this.rnd() < 0.5) return this.pick(await this.roll(path.barrel()));
+        const path = (await this.roll(h.rest)).receive()[1];
+        if (this.rnd() < 0.5) return this.pick((await this.roll(path.barrel())).receive()[1]);
         const chest = await path.treasure().next();
         if (chest.kind === "empty") {
           this.note("emptyChest");
-          return this.pick(chest.rest);
+          return this.pick(chest.rest.receive()[1]);
         }
         this.note("artifact");
-        return this.pick(await this.roll(chest.rest));
+        return this.pick((await this.roll(chest.rest)).receive()[1]);
       }
       case "portal":
         return this.pick(h.rest);

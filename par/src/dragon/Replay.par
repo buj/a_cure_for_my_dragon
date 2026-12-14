@@ -249,7 +249,7 @@ def ExitTo = [<k> pick, pos] let (_) k = Player.Choose(pick, box [p] p == pos) i
 // Gives Marlon what the recipe took (the amounts of the goods it still needed).
 dec GiveBy : [<k> Game.Give<k>, Inventory.PerResource] k
 def GiveBy = [<k> give, goods] give.begin.case {
-  .done(_) k => k,
+  .done(_) k => let (_) k = k in k,
   .amount(r) amounts => do {
     let (_) give = Player.Choose(amounts, box [n] n == Inventory.GetResource(goods, r))
   } in give.loop,
@@ -277,12 +277,14 @@ def Follow = [<k> outcome, plan] outcome.case {
   },
   .sage sage => if {
     plan is .translate(dialect, learn)! => Player.Select(sage, box [d] d == dialect).case {
-      .chosen(_) teaching => teaching.case {
+      .chosen(_) shown => do {
+        let (_) teaching = shown
+      } in teaching.case {
         .nothing again => Player.Leave(again),
         .offer skills => learn.case {
           .none! => Player.Leave(Player.Leave(skills)),
           .some wanted => Player.Select(skills, box [s] s == wanted).case {
-            .chosen(_) again => Player.Leave(again),
+            .chosen(_) again => let (_) again = again in Player.Leave(again),
             .left again => Player.Leave(again),
           },
         },
@@ -295,6 +297,7 @@ def Follow = [<k> outcome, plan] outcome.case {
     plan is .dialect(i, rolls)! => Player.Select(marlon.revealDialect, box [x] x == i).case {
       .chosen(_) reveal => do {
         let (_) (_) again = RollBy(reveal, rolls)
+        let (_) again = again
       } in again.leave,
       .left again => again.leave,
     },
@@ -303,6 +306,7 @@ def Follow = [<k> outcome, plan] outcome.case {
         let (_) (rolls) reveal = RollBy(reveal, rolls)
         let (_) (rolls) reveal = RollBy(reveal, rolls)
         let (_) (_) again = RollBy(reveal, rolls)
+        let (_) again = again
       } in again.leave,
       .left again => again.leave,
     },
@@ -322,26 +326,33 @@ def Follow = [<k> outcome, plan] outcome.case {
   } in village.case {
     .revealed r => do {
       let (_) (_) game = RollBy(r, rolls)
+      let (_) game = game
     } in game,
-    .bought(_) next => next.case {
+    .bought(_) shown => do {
+      let (_) next = shown
+    } in next.case {
       .soldOut game => game,
       .revealed r => do {
         let (_) (_) game = RollBy(r, rolls)
+        let (_) game = game
       } in game,
     },
   },
   .cave cave => if {
     plan is .cave(rolls, treasure, exit)! => do {
       let (_) (rolls) path = RollBy(cave, rolls)
+      let (_) path = path
     } in if {
       treasure => path.treasure.case {
-        .empty pick => ExitTo(pick, exit),
+        .empty pick => let (_) pick = pick in ExitTo(pick, exit),
         .found r => do {
           let (_) (_) pick = RollBy(r, rolls)
+          let (_) pick = pick
         } in ExitTo(pick, exit),
       },
       else => do {
         let (_) (_) pick = RollBy(path.barrel, rolls)
+        let (_) pick = pick
       } in ExitTo(pick, exit),
     },
     else => Player.Finish(.cave cave),
