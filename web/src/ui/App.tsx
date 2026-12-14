@@ -18,11 +18,14 @@ const actionPos = (a: Action) => a.pos;
 
 const TOOLTIPS_KEY = "dragon.tooltips";
 
+// A fresh seed, for the seed box of the game menu.
+const randomSeed = () => `${Math.floor(Math.random() * 1_000_000_000)}`;
+
 export default function App() {
   const [program, setProgram] = React.useState<ParProgram | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
-  const [seedInput, setSeedInput] = React.useState("rng seed");
+  const [seedInput, setSeedInput] = React.useState(randomSeed);
   React.useEffect(() => {
     loadProgram(pvmUrl).then(
       (p) => {
@@ -94,7 +97,15 @@ export default function App() {
     <div className={tooltips ? "app" : "app noTooltips"} style={{ display: "flex", flexDirection: "column" }}>
       <div className="controlPanel">
         <div style={{ position: "relative" }}>
-          <button onClick={() => setMenuOpen((open) => !open)} aria-expanded={menuOpen}>
+          <button
+            onClick={() => {
+              // Each time the menu is opened the seed box gets a new random seed (so that a game started
+              // without touching it is a random one).
+              if (!menuOpen) setSeedInput(randomSeed());
+              setMenuOpen(!menuOpen);
+            }}
+            aria-expanded={menuOpen}
+          >
             ☰ Game {menuOpen ? "▴" : "▾"}
           </button>
           {/* Collapsed, the menu stays mounted (hidden), so its inputs keep their state. */}
@@ -102,20 +113,10 @@ export default function App() {
             <div>
               <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
               <button disabled={program === null} onClick={() => begin("new", seedInput)}>
-                Start game with specified random seed
+                Start game
               </button>
             </div>
             <div>
-              <button
-                disabled={program === null}
-                onClick={() => {
-                  const seed = `${Math.floor(Math.random() * 1_000_000_000)}`;
-                  setSeedInput(seed);
-                  begin("new", seed);
-                }}
-              >
-                Start game with random random seed
-              </button>
               <button disabled={program === null} onClick={() => begin("bot", seedInput)}>
                 Let the bot set up a game
               </button>

@@ -47,7 +47,7 @@ async function openMenu(p) {
 await page.goto(url);
 await page.getByText("☰ Game").waitFor();
 await openMenu(page);
-const startButton = page.getByRole("button", { name: "Start game with specified random seed" });
+const startButton = page.getByRole("button", { name: "Start game" });
 await startButton.and(page.locator(":enabled")).waitFor({ timeout: 30000 });
 await page.fill("#seedInput", "replay e2e");
 await startButton.click();
