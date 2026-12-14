@@ -803,11 +803,8 @@ def Goals = [state] do {
       let room = Nat.Max(0, Capacity(state) - Inventory.GoodsOf(Inv(state), r))
       let weight = CollectWeight(state, r)
       // A trip should be worth it; next to the bot, collecting is free.
-      // Goods to sell only pay for a hex (a site has few) if they fill most of the pockets.
-      let needed = GoodsNeeded(state, r) + PagePrices(state, r) > Inventory.GoodsOf(Inv(state), r)
-      let fills = needed or room >= Nat.Min(Capacity(state), 3)
-      let trip = if { room >= 2 and fills => weight, else => 0 }
-      let here = if { room == 0 or not fills => 0, else => Nat.Max(10, weight) }
+      let trip = if { room >= 2 => weight, else => 0 }
+      let here = if { room == 0 => 0, else => Nat.Max(10, weight) }
     } in .some (p, trip, here, .collect r, 0)!,
     .market! => .some (p, market, if { MarketPlan(state) == .end! => 0, else => 40 }, .market!, 0)!,
     .merchant! => .some Goal(p, if { merchant == 0 => 0, else => Nat.Min(80, 50 + 10 * merchant) }, .merchant!, 0),
