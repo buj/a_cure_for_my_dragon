@@ -27,7 +27,7 @@ export default function PromptPanel(props: {
   const turnStart = log.reduce((found, row, i) => (row.text.startsWith("— Turn") ? i : found), 0);
   const shown = expanded ? 0 : turnStart;
   return (
-    <div ref={container} style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+    <div ref={container} style={{ width: "20%", height: "100%", overflowY: "auto" }}>
       <div className="history" data-testid="prompt-panel">
         <button
           className="actionButton logToggle"

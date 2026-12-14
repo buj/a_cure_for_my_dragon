@@ -218,7 +218,7 @@ export default function App() {
             ask={game.ask}
             hint={game.hint && { action: actionPos(game.hint.action), target: game.hint.target }}
           />
-          <div style={{ width: "40%", height: "100%", overflowY: "auto" }}>
+          <div style={{ width: "20%", height: "100%", overflowY: "auto" }}>
             {view && (
               <>
                 <RecipesWidget recipes={view.recipes} generator={view.recipeGenerator} />
