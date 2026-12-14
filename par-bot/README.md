@@ -25,8 +25,8 @@ Tests: `../par-tests/bot`.
 
 ## How well it plays
 
-It wins about one game in five: 8 of seeds 0 to 39 (`bot/Runs.Batch0` to `Batch7`, five seeds
-each, to run side by side), in 115 turns on average. The other games end in a dead end, mostly
+It wins about one game in five: 9 of seeds 0 to 39 (`bot/Runs.Batch0` to `Batch7`, five seeds
+each, to run side by side), in 115 turns on average (the goal in the rules is under 80; the two saved hand-played wins took 90 and 104). The other games end in a dead end, mostly
 after 120 to 160 turns, half of them with two recipes made. (The first version won none. The
 numbers move by a couple of wins between versions that play about as well, so compare over all 40
 seeds.)
