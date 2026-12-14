@@ -5,7 +5,8 @@
 //   for its good, it collects by itself. Adds `.autoCollect(on)` to turn it on or off.
 // - Undoable wraps AutoCollect: before each of the player's actions it remembers the state, and
 //   `.undo` goes back one action (also after the game has ended). An automatic collect is never an
-//   undo step of its own, since it happens inside the game Undoable wraps.
+//   undo step of its own, since it happens inside the game Undoable wraps. When the game has ended,
+//   `.save` gives how it ended (`Ended`), so that a saved game can come back to the ending.
 export module Transformers
 
 import {
@@ -14,6 +15,7 @@ import {
   @core/Nat
   @core/Option
   @rules/dragon/Character
+  @rules/dragon/History
   @rules/dragon/Inventory
   @rules/dragon/State
   @rules/dragon/Types
@@ -53,8 +55,18 @@ export {
 
   type Ending<k> = choice {
     .undo => k,
+    // How the game ended, to save it; then undo or quit.
+    .save => (Ended) choice {
+      .undo => k,
+      .quit* => !,
+    },
     .quit* => !,
   }
+
+  // A game that ended: the state before the action that ended it, and the events that action wrote (the
+  // oldest first; the last says how the game ended). Playing them again from the state comes back to the
+  // ending, with that action to undo (see `Replay.Again`).
+  type Ended = (State, List<History.Entry>)!
 
   dec AutoCollect : [Bool, Game] AutoGame
 
@@ -144,6 +156,17 @@ def Back = [history, start, on] history.case {
   .end! => (AutoCollect(on, Game.Resume(start))) .end!,
 }
 
+// How the game ended: the state before the last action (the latest remembered, or the start), and the
+// events written since it.
+dec EndOf : [List<State>, State, Game.View] Ended
+def EndOf = [history, start, view] do {
+  let before = history.case {
+    .item(previous) _ => previous,
+    .end! => start,
+  }
+  let known = List.Length(State.Fields(before).history)
+} in (before, List.Drop(List.Reverse(view.history), known))!
+
 def Undoable = [start, on] chan outer {
   // The states before the player's actions, the latest first.
   let history: List<State> = .end!
@@ -157,6 +180,16 @@ def Undoable = [start, on] chan outer {
       outer.won
       outer.case {
         .quit* => { outer! }
+        .save => {
+          outer(EndOf(history, start, view))
+          outer.case {
+            .quit* => { outer! }
+            .undo => {
+              let (game) history = Back(history, start, on)
+              outer.loop@turn
+            }
+          }
+        }
         .undo => {
           let (game) history = Back(history, start, on)
           outer.loop@turn
@@ -167,6 +200,16 @@ def Undoable = [start, on] chan outer {
       outer.deadEnd
       outer.case {
         .quit* => { outer! }
+        .save => {
+          outer(EndOf(history, start, view))
+          outer.case {
+            .quit* => { outer! }
+            .undo => {
+              let (game) history = Back(history, start, on)
+              outer.loop@turn
+            }
+          }
+        }
         .undo => {
           let (game) history = Back(history, start, on)
           outer.loop@turn

@@ -55,6 +55,15 @@ export function Load(program: ParProgram, value: D.Raw): Play {
   return Play$({  })(h);
 }
 
+// Comes back to a game that ended (what the ending's `.save` gave): from the state before the action that
+// ended it, that action is played again, so the game is at its ending, and the action can be undone. (If
+// the action doesn't play again, the game is at the state before it.)
+export function LoadEnded(program: ParProgram, value: D.Raw): Play {
+  const h = program.start("dragon/Main.LoadEnded");
+  h.send().provideData(D.encodeRaw(value));
+  return Play$({  })(h);
+}
+
 // A game already set up, with every skill and artifact: for tests and trying out the UI.
 export function Sandbox(program: ParProgram, value: string): Play {
   const h = program.start("dragon/Main.Sandbox");
@@ -230,6 +239,22 @@ export class View extends Linear {
   }
 }
 
+export class EndingSave<K> extends Linear {
+  public constructor(h: ParHandle, private readonly env: { k: Cont<K> }) {
+    super(h);
+  }
+  public quit(): void {
+    const h = this.use("EndingSave.quit");
+    h.signal("quit");
+    h.end();
+  }
+  public undo(): K {
+    const h = this.use("EndingSave.undo");
+    h.signal("undo");
+    return this.env.k(h);
+  }
+}
+
 export function Ending$<K>(env: { k: Cont<K> }): Cont<Ending<K>> {
   return (h) => new Ending(h, env);
 }
@@ -242,6 +267,12 @@ export class Ending<K> extends Linear {
     const h = this.use("Ending.quit");
     h.signal("quit");
     h.end();
+  }
+  public async save(): Promise<[D.Raw, EndingSave<K>]> {
+    const h = this.use("Ending.save");
+    h.signal("save");
+    const value = D.raw(await h.receiveData());
+    return [value, ((x: ParHandle) => new EndingSave(x, this.env))(h)];
   }
   public undo(): K {
     const h = this.use("Ending.undo");

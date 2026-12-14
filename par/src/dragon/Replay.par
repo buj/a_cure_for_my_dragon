@@ -94,6 +94,13 @@ export {
   type Unit = (Wanted, Plan, Nat)!
 
   dec Decode : [List<History.Entry>] Option<Unit>
+
+  // The action that ended a game (`Transformers.Ended`), to play it again on a turn: its choices, if the
+  // events (the oldest first) are one action, and how it ended, and the turn's actions include it.
+  dec Ending : [List<Game.Action>, List<History.Entry>] Option<(Wanted, Plan)!>
+
+  // Plays an action again on any game's turn (its `.act`), as the player chose it.
+  dec Again : [<k> Game.Pick<Game.Action, Game.Outcome<k>>, Wanted, Plan] k
 }
 
 // ---- Cutting the events into units ----
@@ -249,8 +256,8 @@ def GiveBy = [<k> give, goods] give.begin.case {
 }
 
 // What the player did after choosing the action, as the plan says; what isn't in the plan is left.
-dec Follow : [Game.Outcome<Game.Game>, Plan] Game.Game
-def Follow = [outcome, plan] outcome.case {
+dec Follow : [<k> Game.Outcome<k>, Plan] k
+def Follow = [<k> outcome, plan] outcome.case {
   .moved game => game,
   .collected(_) game => game,
   .built(_) game => game,
@@ -344,6 +351,16 @@ def Follow = [outcome, plan] outcome.case {
     else => Player.Finish(.portal pick),
   },
 }
+
+def Ending = [actions, events] Decode(events).case {
+  .none! => .none!,
+  .some(wanted, plan, count)! => if {
+    List.Length(events) == count + 1 and List.Any(actions, box [a] Matches(wanted, a)) => .some (wanted, plan)!,
+    else => .none!,
+  },
+}
+
+def Again = [<k> pick, wanted, plan] let (_) outcome = Player.Choose(pick, box [a] Matches(wanted, a)) in Follow(outcome, plan)
 
 // The state a game is in, if it is at a turn.
 dec Settle : [Game.Game] Option<State>

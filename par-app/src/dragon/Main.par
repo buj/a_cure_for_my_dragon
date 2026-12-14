@@ -37,6 +37,11 @@ export {
   // Continues a saved game (a state from `.save`).
   dec Load : [State] Play
 
+  // Comes back to a game that ended (what the ending's `.save` gave): from the state before the action that
+  // ended it, that action is played again, so the game is at its ending, and the action can be undone. (If
+  // the action doesn't play again, the game is at the state before it.)
+  dec LoadEnded : [Transformers.Ended] Play
+
   // A game already set up, with every skill and artifact: for tests and trying out the UI.
   dec Sandbox : [String] Play
 
@@ -84,6 +89,18 @@ def Draw = [options, rng] do {
 } in (Util.At(options, i, (0, 0)!)) rng
 
 def Load = [state] Assist.Assist(Transformers.Undoable(state, .true!))
+
+def LoadEnded = [ended] do {
+  let (state, events)! = ended
+  let (view) rest = Load(state)
+} in rest.case {
+  .turn turn => Replay.Ending(view.actions, events).case {
+    .some(wanted, plan)! => Replay.Again(turn.act, wanted, plan),
+    .none! => (view) .turn turn,
+  },
+  .won ending => (view) .won ending,
+  .deadEnd ending => (view) .deadEnd ending,
+}
 
 def Sandbox = [seed] Load(Game.SandboxState(seed))
 

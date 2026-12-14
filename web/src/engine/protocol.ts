@@ -169,6 +169,11 @@ export function load(program: ParProgram, state: SavedState): Game {
   return G.Load(program, state);
 }
 
+// A game that ended (what the ending's `save` gave), back at its ending.
+export function loadEnded(program: ParProgram, ended: SavedState): Game {
+  return G.LoadEnded(program, ended);
+}
+
 export function sandbox(program: ParProgram, seed: string): Game {
   return G.Sandbox(program, seed);
 }

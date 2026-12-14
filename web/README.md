@@ -30,7 +30,9 @@ A Vite + React app that runs the Par game (`../par-app`: the game in `../par` an
     replaying) is refused;
   - every row of the log has a ⟲ button that replays the game from there (`replay` in `driver.ts`,
     and `../par/src/dragon/Replay.par`): the game shows each recorded action in turn (⏭ skips to the
-    last), and when it is back at the last move you play on. A history that doesn't replay (the rules
+    last), and when it is back at the last move you play on. A game that ended is saved with how it ended (the
+    ending's `save`: the state before the last action, and what it wrote), so that a replay plays the winning
+    (or last) move too, and a reload comes back to the ending. A history that doesn't replay (the rules
     changed) says so, and the game carries on from where it was;
   - the bot (from `../par-bot`, also in Par): 💡 Hint shows what it would do (on the board and in the
     log), 🤖 plays one action for you, "let the bot play" lets it play on its own. In the setup, 🤖 picks the next

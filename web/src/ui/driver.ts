@@ -5,6 +5,7 @@ import type { ParProgram } from "../engine/par";
 import {
   botSetUp,
   load,
+  loadEnded,
   newGame,
   openMenu,
   openPick,
@@ -74,13 +75,14 @@ export async function play(program: ParProgram, seed: string, random: boolean, u
 }
 
 // Plays a recorded game again from event `from` on (from the last point at or before it where an action
-// had just been completed), one action at a time, until the game is where it was saved. Then play goes on
-// from there. If the history can't be replayed (the rules changed since it was recorded), the game carries
+// had just been completed), one action at a time, until the game is where it was saved. If it was saved
+// when it had ended (`ended`), the action that ended it is played too. Then play goes on from there. If the history can't be replayed (the rules changed since it was recorded), the game carries
 // on from where it was saved, and says so.
 export async function replay(
   program: ParProgram,
   seed: string,
   state: SavedState,
+  ended: SavedState | undefined,
   from: number,
   snapshot: SavedState | undefined,
   ui: Bridge
@@ -91,7 +93,7 @@ export async function replay(
   if (started.kind === "diverged" && snapshot !== undefined) started = await startReplay(program, seed, state, from);
   if (started.kind === "diverged") {
     ui.endReplay(`⚠️ This game can't be replayed by this version of the game (it falls apart at event ${started.at}).`);
-    return resume(program, state, ui);
+    return resume(program, state, ended, ui);
   }
   let running = started.running;
   for (;;) {
@@ -103,12 +105,15 @@ export async function replay(
     ui.snapshot(shown.history.length, here);
     const next = await rest.next();
     if (next.kind === "done") {
+      // The game ended with one more action, which the game plays again when it comes back to the ending:
+      // after the same pause as the others.
+      if (ended !== undefined && !(await ui.replayPause())) return;
       ui.endReplay(null);
-      return resume(program, next.value, ui);
+      return resume(program, next.value, ended, ui);
     }
     if (next.kind === "diverged") {
       ui.endReplay(`⚠️ The replay stopped: the game can't be replayed by this version of the game (event ${next.value}).`);
-      return resume(program, state, ui);
+      return resume(program, state, ended, ui);
     }
     if (!(await ui.replayPause())) {
       next.rest.quit();
@@ -118,9 +123,9 @@ export async function replay(
   }
 }
 
-// Continues a saved game.
-export async function resume(program: ParProgram, state: SavedState, ui: Bridge): Promise<void> {
-  await playOn(load(program, state), ui);
+// Continues a saved game; one that had ended (`ended`), at its ending.
+export async function resume(program: ParProgram, state: SavedState, ended: SavedState | undefined, ui: Bridge): Promise<void> {
+  await playOn(ended === undefined ? load(program, state) : loadEnded(program, ended), ui);
 }
 
 async function playOn(game: Game, ui: Bridge): Promise<void> {
@@ -134,10 +139,13 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     ui.show(view);
     if (s.kind !== "turn") {
       ui.over(s.kind);
+      // Saved as it ended, so that a reload or a replay comes back to the ending.
+      const [ended, ending] = await s.ending.save();
+      ui.savedEnded(ended);
       await ui.ask({ kind: "ending", text: "The game is over. You can still undo the last move." });
       ui.over(null);
       ui.rewind();
-      game = s.ending.undo();
+      game = ending.undo();
       saved = false;
       continue;
     }

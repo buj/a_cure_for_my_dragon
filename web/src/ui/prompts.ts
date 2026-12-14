@@ -53,6 +53,8 @@ export interface Bridge {
   rewind(): void;
   // The game was saved at this point.
   saved(state: SavedState): void;
+  // The game ended, and this is how (see `ended` in save.ts): it is saved with it.
+  savedEnded(ended: SavedState): void;
   // Whether automatic collecting should be on.
   autoCollect(): boolean;
   // The bot's advice for this turn (null once something is done).
