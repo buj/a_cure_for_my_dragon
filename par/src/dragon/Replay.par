@@ -57,6 +57,11 @@ export {
   // The events after it are what is replayed.
   dec From : [State, State, Nat] Replay
 
+  // Every state a game went through, replayed from its beginning: for a game begun with this seed, the
+  // states after each unit of the history of `final` (a game's state), the latest first. The head is
+  // `final` itself, the last the game as it was set up. None if the history doesn't replay.
+  dec States : [String, State] Option<List<State>>
+
   // What the player of one action chose, in what is needed to play it again.
   type Wanted = either {
     .move Types.Pos,
@@ -530,6 +535,33 @@ def Start = [seed, final, from] do {
 } in Initial(seed, events).case {
   .none! => .diverged(0)!,
   .some start => From(start, final, from),
+}
+
+def States = [seed, final] do {
+  let events = List.Reverse(State.Fields(final).history)
+} in Initial(seed, events).case {
+  .none! => .none!,
+  .some start => do {
+    let state = start
+    let events = List.Drop(events, List.Length(State.Fields(start).history))
+    let states: List<State> = .item(start) .end!
+  } in Nat.Repeat(List.Length(events) + 1).begin.case {
+    .end! => .none!,
+    .step more => Decode(events).case {
+      .none! => if {
+        events == .end! and state == final => .some states,
+        else => .none!,
+      },
+      .some(wanted, plan, count)! => Perform(state, events, wanted, plan, count).case {
+        .none! => .none!,
+        .some next => do {
+          let state = next
+          let events = List.Drop(events, count)
+          let states = .item(next) states
+        } in more.loop,
+      },
+    },
+  },
 }
 
 def From = [initial, final, from] do {

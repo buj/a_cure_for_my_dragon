@@ -94,7 +94,7 @@ export async function replay(
   if (started.kind === "diverged" && snapshot !== undefined) started = await startReplay(program, seed, state, from);
   if (started.kind === "diverged") {
     ui.endReplay(`⚠️ This game can't be replayed by this version of the game (it falls apart at event ${started.at}).`);
-    return resume(program, state, ended, ui);
+    return resume(program, state, ended, ui, seed);
   }
   let running = started.running;
   for (;;) {
@@ -110,11 +110,11 @@ export async function replay(
       // after the same pause as the others.
       if (ended !== undefined && !(await ui.replayPause())) return;
       ui.endReplay(null);
-      return resume(program, next.value, ended, ui);
+      return resume(program, next.value, ended, ui, seed);
     }
     if (next.kind === "diverged") {
       ui.endReplay(`⚠️ The replay stopped: the game can't be replayed by this version of the game (event ${next.value}).`);
-      return resume(program, state, ended, ui);
+      return resume(program, state, ended, ui, seed);
     }
     if (!(await ui.replayPause())) {
       next.rest.quit();
@@ -125,8 +125,9 @@ export async function replay(
 }
 
 // Continues a saved game; one that had ended (`ended`), at its ending.
-export async function resume(program: ParProgram, state: SavedState, ended: SavedState | undefined, ui: Bridge): Promise<void> {
-  await playOn(ended === undefined ? load(program, state) : loadEnded(program, ended), ui);
+// With the game's seed, its past can be undone too (it is replayed in the background to know it).
+export async function resume(program: ParProgram, state: SavedState, ended: SavedState | undefined, ui: Bridge, seed?: string): Promise<void> {
+  await playOn(ended === undefined ? load(program, state, seed) : loadEnded(program, ended, seed), ui);
 }
 
 async function playOn(game: Game, ui: Bridge): Promise<void> {

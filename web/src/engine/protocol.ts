@@ -165,13 +165,15 @@ export function botSetUp(program: ParProgram, seed: string) {
   return G.BotSetUp(program, seed).read();
 }
 
-export function load(program: ParProgram, state: SavedState): Game {
-  return G.Load(program, state);
+// A saved game, carried on. With the seed it began with, its past is replayed so that undo goes back through
+// all of it (otherwise only back to this state).
+export function load(program: ParProgram, state: SavedState, seed?: string): Game {
+  return seed === undefined ? G.Load(program, state) : G.Restore(program, seed).game(state);
 }
 
 // A game that ended (what the ending's `save` gave), back at its ending.
-export function loadEnded(program: ParProgram, ended: SavedState): Game {
-  return G.LoadEnded(program, ended);
+export function loadEnded(program: ParProgram, ended: SavedState, seed?: string): Game {
+  return seed === undefined ? G.LoadEnded(program, ended) : G.Restore(program, seed).ended(ended);
 }
 
 export function sandbox(program: ParProgram, seed: string): Game {

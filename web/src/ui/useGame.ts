@@ -140,7 +140,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     };
     const run =
       start.kind === "load"
-        ? resume(program, start.save.state, start.save.ended, bridge)
+        ? resume(program, start.save.state, start.save.ended, bridge, start.save.seed)
         : start.kind === "replay"
           ? replay(program, start.seed, start.save.state, start.save.ended, start.from, start.snapshot, bridge)
           : play(program, start.seed, start.random, bridge);
