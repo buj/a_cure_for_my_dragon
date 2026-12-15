@@ -9,6 +9,7 @@ import {
   @game/dragon/Game
   @game/dragon/Player
   @game/dragon/Replay
+  @game/dragon/Transformers
   @rules/dragon/History
   @rules/dragon/Rng
   @rules/dragon/Rules
@@ -212,3 +213,56 @@ def TestReplayWithANoteInTheHistory: [Test] ! = [test] do {
     }
   }
 } in !
+
+// How long the history is at a turn of an undoable game (what is shown), and the game after an undo.
+dec Undone : [Transformers.UndoGame] (Nat) Transformers.UndoGame
+def Undone = [game] let (_) rest = game in rest.case {
+  .turn turn => do {
+    let (view) back = turn.undo
+  } in (List.Length(view.history)) (view) back,
+  .won ending => do {
+    let (view) back = ending.undo
+  } in (List.Length(view.history)) (view) back,
+  .deadEnd ending => do {
+    let (view) back = ending.undo
+  } in (List.Length(view.history)) (view) back,
+}
+
+def TestAllTheStatesOfAGame: [Test] ! = [test] do {
+  Replay.States("replay", Played).case {
+    .none! => { test.check("a replay", .false!) }
+    .some states => {
+      test.check("one for the setup and one for each action", List.Length(states) == 5)
+      test.check("the latest first: the game as it is", states is .item(first) _ and first == Played)
+      test.check("the setup last", List.Reverse(states) is .item(first) _ and first == Base)
+    }
+  }
+  test.check("none for another seed", Replay.States("another", Played) is .none!)
+} in !
+
+// A loaded game, given its past, can be undone back to where it was set up.
+def TestUndoPastALoadedGame: [Test] ! = [test] do {
+  Replay.States("replay", Played).case {
+    .none! => { test.check("a replay", .false!) }
+    .some states => {
+      let game = Transformers.UndoableFrom(Base, Played, List.Drop(states, 1), .false!)
+      let (one) game = Undone(game)
+      let (two) game = Undone(game)
+      let (three) game = Undone(game)
+      let (four) game = Undone(game)
+      test.check("each undo goes one action back",
+        two < one and three < two and four < three)
+      test.check("to the setup", four == List.Length(State.Fields(Base).history))
+      let (five) game = Undone(game)
+      test.check("and no further", five == four)
+      let ! = QuitPlay(game)
+    }
+  }
+} in !
+
+dec QuitPlay : [Transformers.UndoGame] !
+def QuitPlay = [game] let (_) rest = game in rest.case {
+  .turn turn => turn.quit,
+  .won ending => ending.quit,
+  .deadEnd ending => ending.quit,
+}

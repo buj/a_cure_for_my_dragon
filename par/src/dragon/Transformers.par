@@ -88,6 +88,10 @@ export {
 
   // Starts from a state, with automatic collecting on or off.
   dec Undoable : [State, Bool] UndoGame
+
+  // The same for a game that has a past: the state it began with, the state it is at, and the states
+  // before the player's actions that led to it (the latest first), which undo goes back through.
+  dec UndoableFrom : [State, State, List<State>, Bool] UndoGame
 }
 
 // ---- AutoCollect ----
@@ -182,10 +186,12 @@ def EndOf = [history, start, view] do {
   let known = List.Length(State.Fields(before).history)
 } in (before, List.Drop(List.Reverse(view.history), known))!
 
-def Undoable = [start, on] chan outer {
+def Undoable = [start, on] UndoableFrom(start, start, .end!, on)
+
+def UndoableFrom = [start, current, past, on] chan outer {
   // The states before the player's actions, the latest first.
-  let history: List<State> = .end!
-  let game = AutoCollect(on, Tidy(Game.Resume(start)))
+  let history: List<State> = past
+  let game = AutoCollect(on, Tidy(Game.Resume(current)))
   outer.begin@turn
   let (current) game = Peek(game)
   let (view) rest = game

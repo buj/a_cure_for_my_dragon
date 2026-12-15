@@ -55,6 +55,12 @@ export function Load(program: ParProgram, value: D.Raw): Play {
   return Play$({  })(h);
 }
 
+export function Restore(program: ParProgram, value: string): Restoring {
+  const h = program.start("dragon/Main.Restore");
+  h.send().provideData(D.encodeString(value));
+  return Restoring$({  })(h);
+}
+
 // Comes back to a game that ended (what the ending's `.save` gave): from the state before the action that
 // ended it, that action is played again, so the game is at its ending, and the action can be undone. (If
 // the action doesn't play again, the game is at the state before it.)
@@ -910,6 +916,31 @@ export class SetUpPicks extends Linear {
     };
     h.close();
     return record;
+  }
+}
+
+// Continues a saved game that began with this seed, with all its past to undo through: it is replayed
+// from the beginning for that. (If it doesn't replay, it has only the state it is at to go back to.)
+// Give the game's state (from `.save`), or how it ended (the ending's `.save`, as for `LoadEnded`).
+export function Restoring$(env: {  }): Cont<Restoring> {
+  return (h) => new Restoring(h, env);
+}
+
+export class Restoring extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public ended(value: D.Raw): Play {
+    const h = this.use("Restoring.ended");
+    h.signal("ended");
+    h.sendData(D.encodeRaw(value));
+    return Play$({  })(h);
+  }
+  public game(value: D.Raw): Play {
+    const h = this.use("Restoring.game");
+    h.signal("game");
+    h.sendData(D.encodeRaw(value));
+    return Play$({  })(h);
   }
 }
 
