@@ -209,15 +209,19 @@ async function buttons(ui: Bridge, text: string, options: string[]): Promise<num
   return i;
 }
 
-// A die roll: shown, or (with the Golden Die) kept or rerolled.
-async function roll<T, K>(ui: Bridge, reveal: Reveal<T, K>, what: string, show: (t: T) => string): Promise<K> {
+// A die roll: shown, or (with the Golden Die) kept or rerolled. Gives what it came to, and what follows.
+async function rolled<T, K>(ui: Bridge, reveal: Reveal<T, K>, what: string, show: (t: T) => string): Promise<[T, K]> {
   const r = await reveal.next();
   // What was drawn is in the game's history (so in the log); only the Golden Die's choice is here.
-  if (r.kind === "shown") return r.rest;
+  if (r.kind === "shown") return [r.value, r.rest];
   const choice = await buttons(ui, `🎲 ${what}: ${show(r.value)}`, ["Keep it", "Roll again (Golden Die)"]);
-  if (choice === 0) return r.rest.keep();
-  const [, rest] = await r.rest.reroll();
-  return rest;
+  if (choice === 0) return [r.value, r.rest.keep()];
+  return r.rest.reroll();
+}
+
+// A die roll whose result the view shows right after it, so only what follows is needed.
+async function roll<T, K>(ui: Bridge, reveal: Reveal<T, K>, what: string, show: (t: T) => string): Promise<K> {
+  return (await rolled(ui, reveal, what, show))[1];
 }
 
 // The view the game shows in the middle of an interaction: put on the screen (the log and the inventory
@@ -333,9 +337,12 @@ async function marlon<K>(ui: Bridge, m: Marlon<K>, recipes: Recipe[]): Promise<K
         m = r.left;
         continue;
       }
-      const amounts = await roll(ui, r.rest, `${label(r.chosen)} needs`, (pair) => pair.map(alchemyStr).join(" and "));
-      const second = await roll(ui, amounts, "amount of the first", String);
-      m = await shown(ui, await roll(ui, second, "amount of the second", String));
+      // The view shows the three rolls only after the last one, so each question says what the rolls
+      // before it came to (a rerolled result would otherwise not be seen until the end).
+      const needs = `${label(r.chosen)} needs`;
+      const [[a, b], amounts] = await rolled(ui, r.rest, needs, (pair) => pair.map(alchemyStr).join(" and "));
+      const [n, second] = await rolled(ui, amounts, `${needs} ${alchemyStr(a)} and ${alchemyStr(b)}. How many ${alchemyStr(a)}`, String);
+      m = await shown(ui, await roll(ui, second, `${needs} ${n} ${alchemyStr(a)} and some ${alchemyStr(b)}. How many ${alchemyStr(b)}`, String));
     } else if (service === 2) {
       const r = await menu(ui, m.give(), "Ingredients for which recipe?", label, "Back");
       m = "left" in r ? r.left : await give(ui, r.rest);
