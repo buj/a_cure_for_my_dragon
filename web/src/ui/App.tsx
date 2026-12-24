@@ -1,5 +1,6 @@
 import React from "react";
-import { loadProgram, type ParProgram } from "../engine/par";
+import { loadPlanner } from "../bot/planner";
+import { loadProgram } from "../engine/par";
 // Imported, so that the build names it by its content: a new deploy can't be mixed with a cached
 // copy of an older compiled game (whose protocol the new code doesn't match).
 import pvmUrl from "../engine/dragon.pvm?url";
@@ -9,7 +10,7 @@ import { buildExport, downloadExport } from "./exportGame";
 import { parseGameFile } from "./loadGame";
 import PromptPanel from "./PromptPanel";
 import { readSave } from "./save";
-import { useGame, type Start } from "./useGame";
+import { useGame, type Engine, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
 import type { Action } from "../engine/data";
 
@@ -22,16 +23,16 @@ const TOOLTIPS_KEY = "dragon.tooltips";
 const randomSeed = () => `${Math.floor(Math.random() * 1_000_000_000)}`;
 
 export default function App() {
-  const [program, setProgram] = React.useState<ParProgram | null>(null);
+  const [engine, setEngine] = React.useState<Engine | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
   const [seedInput, setSeedInput] = React.useState(randomSeed);
   // Whether a new game's setup (the start and the three buildings) is drawn from the seed.
   const [randomStart, setRandomStart] = React.useState(false);
   React.useEffect(() => {
-    loadProgram(pvmUrl).then(
-      (p) => {
-        setProgram(p);
+    Promise.all([loadProgram(pvmUrl), loadPlanner()]).then(
+      ([program, planner]) => {
+        setEngine({ program, planner });
         // Carry on with the saved game, if there is one.
         const save = readSave();
         if (save !== null) {
@@ -57,7 +58,7 @@ export default function App() {
   // Whether the rules tooltips show (a setting in the menu, kept between visits).
   const [tooltips, setTooltips] = React.useState(() => localStorage.getItem(TOOLTIPS_KEY) !== "off");
   const autoCollect = React.useRef(true);
-  const game = useGame(program, start, autoCollect);
+  const game = useGame(engine, start, autoCollect);
   const { view } = game;
 
   // Loading a game from a file (in the game menu).
@@ -114,7 +115,7 @@ export default function App() {
           <div className="menu" data-testid="menu" hidden={!menuOpen}>
             <div>
               <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
-              <button disabled={program === null} onClick={() => begin(seedInput, randomStart)}>
+              <button disabled={engine === null} onClick={() => begin(seedInput, randomStart)}>
                 Start game
               </button>
             </div>
@@ -127,7 +128,7 @@ export default function App() {
                 id="autoplay"
                 type="checkbox"
                 checked={game.autoplay}
-                disabled={program === null || game.ended !== null}
+                disabled={engine === null || game.ended !== null}
                 onChange={(e) => game.setAutoplay(e.target.checked)}
               />
               <label htmlFor="autoplay">🤖 let the bot play</label>
@@ -175,7 +176,7 @@ export default function App() {
                   if (file) void loadFile(file);
                 }}
               />
-              <button disabled={program === null} onClick={() => fileInput.current?.click()}>
+              <button disabled={engine === null} onClick={() => fileInput.current?.click()}>
                 📂 Load a game…
               </button>
               {loadNote && <div className="loadNote">{loadNote}</div>}
@@ -195,7 +196,7 @@ export default function App() {
           {game.replaying && <button onClick={game.skipReplay}>⏭ Skip to the last move</button>}
         </div>
         <div data-testid="status">
-          {program === null
+          {engine === null
             ? (loadError ?? "loading the game…")
             : view
               ? `turn ${view.turn}${gameSeed !== undefined ? ` · seed "${gameSeed}"` : ""}${game.replaying ? " · replaying" : ""}`

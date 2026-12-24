@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "bot": "node scripts/bot.mjs",
     "protogen": "bash scripts/protogen.sh",
     "predeploy": "npm run engine && npm run build",
     "deploy": "gh-pages -d dist"

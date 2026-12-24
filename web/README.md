@@ -1,7 +1,7 @@
 # The game in the browser
 
-A Vite + React app that runs the Par game (`../par-app`: the game in `../par` and the bot in
-`../par-bot`) in the browser, through the wasm host (`../host`).
+A Vite + React app that runs the Par game (`../par-app`: the game in `../par` with its transformers) in the
+browser, through the wasm host (`../host`).
 
 - `src/engine/` talks to the game:
   - `par.ts` loads the wasm host and the compiled game;
@@ -11,6 +11,9 @@ A Vite + React app that runs the Par game (`../par-app`: the game in `../par` an
   - `protocol.ts` adds a little on top: choosing from picks and menus by value, reading the view, and
     one step of the game at a time;
   - `data.ts` decodes the plain data the game sends into the types in `model.ts`.
+- `src/bot/` is the bot: a player of the same protocol. `bot.ts` plays, `planner.ts` asks the planner
+  (`../planner`, in Rust) what to do, telling it only what the view shows, `setups.ts` has the setups it
+  plays, and `games.ts` plays whole games without a browser.
 - `src/ui/` is the interface:
   - `driver.ts` walks the protocol and asks the player whenever the protocol needs an answer;
   - `useGame.ts` turns that into React state;
@@ -34,12 +37,13 @@ A Vite + React app that runs the Par game (`../par-app`: the game in `../par` an
     ending's `save`: the state before the last action, and what it wrote), so that a replay plays the winning
     (or last) move too, and a reload comes back to the ending. A history that doesn't replay (the rules
     changed) says so, and the game carries on from where it was;
-  - the bot (from `../par-bot`, also in Par): 💡 Hint shows what it would do (on the board and in the
+  - the bot: 💡 Hint shows what it would do (on the board and in the
     log), 🤖 plays one action for you, "let the bot play" lets it play on its own. In the setup, 🤖 picks the next
     hex (the starting hex, then the three buildings) and "let the bot play" goes on to set up and play. What it plays can be undone like anything else. With "random start" ticked, a new game's setup (the
     start and the three buildings) is drawn from the seed instead of being played (`Main.RandomSetUp`).
 
-There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game.
+There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game. (The
+planner has its own copy of the rules, to think ahead with; what it decides is played in the Par game.)
 
 ## Building
 The engine needs the `par` CLI and `wasm-bindgen`, both at the versions pinned in `../host/Cargo.toml`
@@ -68,9 +72,21 @@ This runs, in Node:
 - a scripted session;
 - undo, and saving and loading (through JSON, as in localStorage);
 - a random player that plays several games (half from `Game.Sandbox`, which has every skill and
-  artifact) through every part of the protocol.
+  artifact) through every part of the protocol;
+- the bot: its setups and hints, two games that differ only in the dice to come (it must play them the
+  same until the dice are rolled), and whole games;
+- the messages between the bot and the planner: the same fields, kinds and names on both sides
+  (`src/bot/interface.test.ts`);
+- the planner's copy of the rules, against the Par game (`src/bot/rules.test.ts`, about 40 seconds; see
+  `../planner/README.md`).
 
 A mismatch between the mirror and the Par types would crash the game, so this catches one.
+
+How well the bot plays (whole games, one process per core; about two to three minutes for 20 on four cores):
+```bash
+npm run bot -- 0 40            # the bot sets up the games
+npm run bot -- 0 40 random     # random starts, as in the app
+```
 
 End to end, against a production build:
 ```bash

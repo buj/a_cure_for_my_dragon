@@ -3,6 +3,7 @@
 #   src/engine/dragon.pvm   the compiled game and bot (par compile in ../par-app); the app imports
 #                           it, so the build gives it a content-hashed name like the other assets
 #   src/engine/host/        the wasm host and its JS bindings (wasm-bindgen --target web)
+#   src/engine/planner/     the planner the bot decides with (../planner), and its bindings
 # and checks that the generated protocol code (par/src/dragon/Relay.par, src/engine/protocol.gen.ts)
 # is up to date with the Par types (tools/protogen --check).
 # Needs the `par` CLI and `wasm-bindgen` on PATH (or PAR / WASM_BINDGEN set), both from the versions
@@ -23,4 +24,8 @@ cp "$repo/par-app/compiled.pvm" "$here/src/engine/dragon.pvm"
 (cd "$repo/host" && cargo build --release --target wasm32-unknown-unknown)
 "$WASM_BINDGEN" --target web --out-dir "$here/src/engine/host" \
   "$repo/host/target/wasm32-unknown-unknown/release/dragon_host.wasm"
+
+(cd "$repo/planner" && cargo build --release --lib --target wasm32-unknown-unknown)
+"$WASM_BINDGEN" --target web --out-dir "$here/src/engine/planner" \
+  "$repo/planner/target/wasm32-unknown-unknown/release/dragon_planner.wasm"
 echo "engine built"

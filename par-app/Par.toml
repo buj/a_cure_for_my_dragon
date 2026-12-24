@@ -2,6 +2,5 @@
 name = "dragon-app"
 
 [dependencies]
-bot = "../par-bot"
 game = "../par"
 rules = "../par-rules"

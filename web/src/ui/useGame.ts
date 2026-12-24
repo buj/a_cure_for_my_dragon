@@ -2,6 +2,8 @@
 // in localStorage (the state the game hands over, and which actions were the bot's, cut back on undo).
 // What happened in the game is in the log as the game's history says (see logText.ts).
 import React from "react";
+import { Bot } from "../bot/bot";
+import type { Planner } from "../bot/planner";
 import type { Advice, HistoryEntry } from "../engine/data";
 import type { GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
@@ -48,7 +50,10 @@ const REPLAY_DELAY_MS = 600;
 // state is big, and a replay then has no more than this to play before the point it was asked for.
 const SNAPSHOT_EVERY = 20;
 
-export function useGame(program: ParProgram | null, start: Start | null, autoCollect: React.RefObject<boolean>) {
+// The compiled game, and the planner behind the bot.
+export type Engine = { program: ParProgram; planner: Planner };
+
+export function useGame(engine: Engine | null, start: Start | null, autoCollect: React.RefObject<boolean>) {
   const [ui, setUi] = React.useState<GameUi>(empty);
   // Whether the replay in progress is to go on without pauses; and the game as it was last saved.
   const skipping = React.useRef(false);
@@ -57,7 +62,9 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
   const snapshots = React.useRef<Array<{ at: number; state: SavedState }>>([]);
 
   React.useEffect(() => {
-    if (program === null || start === null) return;
+    if (engine === null || start === null) return;
+    const { program } = engine;
+    const player = new Bot(engine.planner);
     // Updates from a game that was replaced (or from React's double effects in dev) are ignored.
     let live = true;
     const update = (f: (u: GameUi) => GameUi) => {
@@ -140,10 +147,10 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     };
     const run =
       start.kind === "load"
-        ? resume(program, start.save.state, start.save.ended, bridge, start.save.seed)
+        ? resume(program, player, start.save.state, start.save.ended, bridge, start.save.seed)
         : start.kind === "replay"
-          ? replay(program, start.seed, start.save.state, start.save.ended, start.from, start.snapshot, bridge)
-          : play(program, start.seed, start.random, bridge);
+          ? replay(program, player, start.seed, start.save.state, start.save.ended, start.from, start.snapshot, bridge)
+          : play(program, player, start.seed, start.random, bridge);
     run.catch((e: unknown) => {
       console.error(e);
       update((u) => ({ ...u, error: String(e) }));
@@ -151,7 +158,7 @@ export function useGame(program: ParProgram | null, start: Start | null, autoCol
     return () => {
       live = false;
     };
-  }, [program, start, autoCollect]);
+  }, [engine, start, autoCollect]);
 
   const ask = ui.ask;
   // Undo works at a turn, or after the game ended.
