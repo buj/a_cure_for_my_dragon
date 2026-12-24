@@ -85,7 +85,7 @@ const startRandom = async () => {
   return page.getByTestId("board").innerHTML().catch(() => page.content());
 };
 const first = await startRandom();
-check(!(await logText()).includes("Choose your starting point"), "a random start needs no setup");
+check((await logText()).includes("Choose your starting point"), "a random start plays the setup by itself");
 check((await startRandom()) === first, "the same seed gives the same random start");
 
 await page.screenshot({ path: process.env.SHOT ?? "e2e-bot.png" });

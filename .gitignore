@@ -7,3 +7,4 @@ node_modules
 /par-app/compiled.pvm
 /par-bot/compiled.pvm
 /par-rules/compiled.pvm
+/planner/target

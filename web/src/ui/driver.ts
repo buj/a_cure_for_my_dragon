@@ -2,8 +2,8 @@
 // step, asking the player through the bridge whenever the protocol needs an answer. Every branch here is
 // a branch of the Par session type. (The log is not written here: it is the game's history in words.)
 import type { ParProgram } from "../engine/par";
+import type { Bot } from "../bot/bot";
 import {
-  botSetUp,
   load,
   loadEnded,
   newGame,
@@ -48,26 +48,30 @@ import {
 } from "./text";
 
 // With `random`, the setup is not asked of the player: it is the random one from the seed.
-export async function play(program: ParProgram, seed: string, random: boolean, ui: Bridge): Promise<void> {
+export async function play(program: ParProgram, bot: Bot, seed: string, random: boolean, ui: Bridge): Promise<void> {
   const { world, setup } = await newGame(program, seed);
   ui.board(world);
-  // What the bot picks at each step of the setup: the bot's action (and letting it play) takes it.
-  const bot = await botSetUp(program, seed);
   // What the player (or the random setup) picks at each step.
   const chosen = random ? await randomSetUp(program, seed) : null;
-  const steps: Array<[string, Position]> = [
-    ["Choose your starting point (one of the banners).", bot.start],
-    ["Place the beehive 🍯 (on a mountain).", bot.beehive],
-    ["Place the lily pond 🌺 (on a lake).", bot.lilyPond],
-    ["Place the mushroom farm 🍄 (in a forest).", bot.mushroomFarm],
+  const steps = [
+    "Choose your starting point (one of the banners).",
+    "Place the beehive 🍯 (on a mountain).",
+    "Place the lily pond 🌺 (on a lake).",
+    "Place the mushroom farm 🍄 (in a forest).",
   ];
   const randomPick = chosen && [chosen.start, chosen.beehive, chosen.lilyPond, chosen.mushroomFarm];
   // Each pick is shown on the board and in the log (the game says how the setup stands after it).
   let pick: Pick<Position, unknown> = setup;
+  const picked: Position[] = [];
   for (let i = 0; i < 4; i++) {
-    const [text, botPick] = steps[i]!;
-    const rest = randomPick ? await (await openPick(pick)).take(randomPick[i]!).then(([, k]) => k) : await pickPosition(ui, pick, text, botPick);
-    if (i === 3) return playOn(rest as Game, ui);
+    const open = await openPick(pick);
+    // (With what the bot would pick: the bot's action, and letting it play, takes that.)
+    const p =
+      randomPick?.[i] ??
+      (await ui.ask({ kind: "positions", text: steps[i]!, positions: open.options, bot: bot.setUp(open.options, picked) }));
+    picked.push(p);
+    const [, rest] = await open.take(p);
+    if (i === 3) return playOn(rest as Game, bot, ui);
     const [view, next] = (rest as SetupRest).receive();
     const shown = await readSetupView(view);
     ui.setup(shown.world, shown.history);
@@ -81,6 +85,7 @@ export async function play(program: ParProgram, seed: string, random: boolean, u
 // on from where it was saved, and says so.
 export async function replay(
   program: ParProgram,
+  bot: Bot,
   seed: string,
   state: SavedState,
   ended: SavedState | undefined,
@@ -94,7 +99,7 @@ export async function replay(
   if (started.kind === "diverged" && snapshot !== undefined) started = await startReplay(program, seed, state, from);
   if (started.kind === "diverged") {
     ui.endReplay(`⚠️ This game can't be replayed by this version of the game (it falls apart at event ${started.at}).`);
-    return resume(program, state, ended, ui, seed);
+    return resume(program, bot, state, ended, ui, seed);
   }
   let running = started.running;
   for (;;) {
@@ -110,11 +115,11 @@ export async function replay(
       // after the same pause as the others.
       if (ended !== undefined && !(await ui.replayPause())) return;
       ui.endReplay(null);
-      return resume(program, next.value, ended, ui, seed);
+      return resume(program, bot, next.value, ended, ui, seed);
     }
     if (next.kind === "diverged") {
       ui.endReplay(`⚠️ The replay stopped: the game can't be replayed by this version of the game (event ${next.value}).`);
-      return resume(program, state, ended, ui, seed);
+      return resume(program, bot, state, ended, ui, seed);
     }
     if (!(await ui.replayPause())) {
       next.rest.quit();
@@ -126,11 +131,11 @@ export async function replay(
 
 // Continues a saved game; one that had ended (`ended`), at its ending.
 // With the game's seed, its past can be undone too (it is replayed in the background to know it).
-export async function resume(program: ParProgram, state: SavedState, ended: SavedState | undefined, ui: Bridge, seed?: string): Promise<void> {
-  await playOn(ended === undefined ? load(program, state, seed) : loadEnded(program, ended, seed), ui);
+export async function resume(program: ParProgram, bot: Bot, state: SavedState, ended: SavedState | undefined, ui: Bridge, seed?: string): Promise<void> {
+  await playOn(ended === undefined ? load(program, state, seed) : loadEnded(program, ended, seed), bot, ui);
 }
 
-async function playOn(game: Game, ui: Bridge): Promise<void> {
+async function playOn(game: Game, bot: Bot, ui: Bridge): Promise<void> {
   let recipes: Recipe[] = [];
   let autoCollect = true; // Main.Load starts with automatic collecting on
   let saved = false; // whether this position is saved already
@@ -163,18 +168,20 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
       game = rest;
       continue;
     }
-    const answer = await ui.ask({
-      kind: "action",
-      text: `Turn ${view.turn}: click a hex to move there, or long-press a hex next to you to interact with it.`,
-      actions: view.actions,
-    });
-    if (answer.kind === "hint") {
-      const [advice, rest] = await s.turn.hint();
-      ui.hint(advice);
-      game = rest;
-      continue;
+    const ask = () =>
+      ui.ask({
+        kind: "action",
+        text: `Turn ${view.turn}: click a hex to move there, or long-press a hex next to you to interact with it.`,
+        actions: view.actions,
+      });
+    let answer = await ask();
+    // (A hint is nothing to the game.)
+    while (answer.kind === "hint") {
+      ui.hint(bot.advise(view));
+      answer = await ask();
     }
     ui.hint(null);
+    if (answer.kind !== "bot") bot.forget();
     saved = false;
     if (answer.kind === "undo") {
       ui.rewind();
@@ -189,7 +196,7 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
     if (answer.kind === "bot") {
       ui.checkpoint();
       ui.botActs();
-      game = s.turn.bot();
+      game = await bot.act(view, s.turn);
       continue;
     }
     ui.checkpoint();
@@ -198,9 +205,9 @@ async function playOn(game: Game, ui: Bridge): Promise<void> {
   }
 }
 
-async function pickPosition<K>(ui: Bridge, pick: Pick<Position, K>, text: string, bot?: Position): Promise<K> {
+async function pickPosition<K>(ui: Bridge, pick: Pick<Position, K>, text: string): Promise<K> {
   const open = await openPick(pick);
-  const p = await ui.ask({ kind: "positions", text, positions: open.options, bot });
+  const p = await ui.ask({ kind: "positions", text, positions: open.options });
   return (await open.take(p))[1];
 }
 
