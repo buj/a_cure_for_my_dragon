@@ -1,15 +1,19 @@
 // The side panels, carried over from the old UI (src/ui), now showing the Par game's view.
+import React from "react";
 import {
   AlchemicalResource,
   Dialect,
   Skill,
+  teachers,
+  SageId,
   type Character,
+  type GameConfig,
   type LostPagesGenerator,
   type Recipe,
   type RecipeGenerator,
 } from "../engine/model";
-import { dialectRule, goodRule, rules, skillRule } from "./rules";
-import { alchemyStr, dialectStr, lostPageStr, progressBarStr, skillIcon, skillStr, unaryStr } from "./text";
+import { capacityRule, dialectRule, goodRule, rules, skillRule, skillsRule } from "./rules";
+import { alchemyStr, dialectStr, lostPageStr, progressBarStr, sageImage, skillIcon, skillStr, unaryStr } from "./text";
 
 function RecipeWidget(props: { idx: number; recipe: Recipe }) {
   const { idx, recipe } = props;
@@ -80,13 +84,13 @@ export function LostPagesWidget(props: { lostPages: LostPagesGenerator }) {
   );
 }
 
-export function InventoryWidget(props: { character: Character }) {
+export function InventoryWidget(props: { character: Character; config: GameConfig }) {
   const { inventory, capacity } = props.character;
   const pages = Object.values(Dialect).filter((d) => inventory.rawPages[d] + inventory.translatedPages[d] > 0);
   return (
     <div className="inventory window">
       <h4 data-tip={rules.inventory}>Inventory</h4>
-      <div data-tip={rules.capacity}>capacity: {unaryStr(capacity)}</div>
+      <div data-tip={capacityRule(props.config)}>capacity: {unaryStr(capacity)}</div>
       {inventory.rubies > 0 && <div data-tip={rules.rubies}>💎: {unaryStr(inventory.rubies)}</div>}
       {Object.values(AlchemicalResource)
         .filter((r) => inventory.alchemy[r] > 0)
@@ -110,34 +114,30 @@ export function InventoryWidget(props: { character: Character }) {
   );
 }
 
-function sageImage(s: Skill): string {
-  switch (s) {
-    case Skill.HeftyPockets:
-    case Skill.Negotiation:
-      return "sageWithChimney.svg";
-    case Skill.Mountaineering:
-    case Skill.Spelunking:
-      return "sageSharp.svg";
-    case Skill.SwiftBoots:
-    case Skill.WoodlandExplorer:
-      return "sageSmooth.svg";
-  }
-}
-
-export function SkillsWidget(props: { skills: Skill[] }) {
+export function SkillsWidget(props: { skills: Skill[]; config: GameConfig }) {
+  const { config } = props;
   return (
     <div className="skills window">
-      <h4 data-tip={rules.skills}>Skills</h4>
-      {Object.values(Skill).map((s) => (
-        <div key={s} data-tip={skillRule[s]}>
-          <span className={["skill"].concat(props.skills.includes(s) ? ["learned"] : []).join(" ")}>
-            <img src={skillIcon(s)} style={{ height: "1.4em", verticalAlign: "middle", marginRight: "0.3em" }} alt="" />
-            {skillStr(s)}
-          </span>
-          {" "}
-          <img src={sageImage(s)} style={{ height: "1.5em" }} alt={sageImage(s)} />
-        </div>
-      ))}
+      <h4 data-tip={skillsRule(config)}>Skills</h4>
+      {/* A skill no sage teaches is not in the game, so it isn't listed. */}
+      {Object.values(Skill).map((s) => {
+        const sages: SageId[] = teachers(config, s);
+        if (sages.length === 0) return null;
+        return (
+          <div key={s} data-tip={skillRule(config, s)}>
+            <span className={["skill"].concat(props.skills.includes(s) ? ["learned"] : []).join(" ")}>
+              <img src={skillIcon(s)} style={{ height: "1.4em", verticalAlign: "middle", marginRight: "0.3em" }} alt="" />
+              {skillStr(s)}
+            </span>
+            {sages.map((id) => (
+              <React.Fragment key={id}>
+                {" "}
+                <img src={sageImage(id)} style={{ height: "1.5em" }} alt={sageImage(id)} />
+              </React.Fragment>
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 }

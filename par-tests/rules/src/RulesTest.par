@@ -100,7 +100,7 @@ def TestMarlonSageMerchant: [Test] ! = [test] do {
       let state = Rules.Gain(state, Inventory.Add(Inventory.Rubies(2), Inventory.RawPages(.bird!, 3)))
       let character = State.Fields(state).character
       test.check("bird pages translatable", Rules.Translatable(character) == *(.bird!))
-      test.check("the chimney sage teaches two skills", List.Length(Rules.Learnable(character, .withChimney!)) == 2)
+      test.check("the chimney sage teaches two skills", List.Length(Rules.Learnable(character, Types.DefaultConfig, .withChimney!)) == 2)
       test.check("no merchant without Negotiation", not Rules.CanUseMerchant(character))
       if {
         Rules.Translate(state, .bird!) is .some state and Rules.Learn(state, .negotiation!) is .some state => {
@@ -109,7 +109,7 @@ def TestMarlonSageMerchant: [Test] ! = [test] do {
           test.check("translated one page", Inventory.TranslatedOf(inventory, .bird!) == 1 and Inventory.RawOf(inventory, .bird!) == 2)
           test.check("both rubies spent", Inventory.RubiesOf(inventory) == 0)
           test.check("learned Negotiation", Character.HasSkill(character, .negotiation!))
-          test.check("one skill left at that sage, but no ruby", Rules.Learnable(character, .withChimney!) == .end!)
+          test.check("one skill left at that sage, but no ruby", Rules.Learnable(character, Types.DefaultConfig, .withChimney!) == .end!)
           test.check("merchant takes bird pages", Rules.MerchantTakes(character) == *(.bird!))
           test.check("merchant gives the other three", Rules.MerchantGives(character, .bird!) == *(.dragonfly!, .fish!, .mouse!))
           let fishFull = Character.Gain(character, Inventory.RawPages(.fish!, 4))
@@ -157,7 +157,7 @@ def TestCaveAndPortal: [Test] ! = [test] do {
   let state = State.Fields(state).setCharacter(Character.WithSkill(State.Fields(state).character, .spelunking!)).state
   test.check("cave with Spelunking", Rules.CanEnterCave(state, (0, 11)!))
   test.check("not a cave", not Rules.CanEnterCave(state, (1, 11)!))
-  test.check("three treasures to find", List.Length(Rules.Treasures(State.Fields(state).character)) == 3)
+  test.check("three treasures to find", List.Length(Rules.Treasures(State.Fields(state).character, Types.DefaultConfig)) == 3)
   let exits = Rules.CaveExits(state, (0, 11)!)
   test.check("cave has exits", List.Length(exits) > 0)
   if {
@@ -224,4 +224,17 @@ def TestEnoughPagesForEveryVillage: [Test] ! = [test] do {
   let (pages, _)! = Pages.InitialWheel
   test.check("8 villages", List.Length(villages) == 8)
   test.check("2 pages per village", 2 * List.Length(villages) == List.Length(pages))
+} in !
+
+def TestSetupDecidesLessonsAndTreasures: [Test] ! = [test] do {
+  // Swift Boots from two sages, nothing from the third, and only the Golden Die to be found.
+  let config: Types.Config = (*(.swiftBoots!), *(.swiftBoots!, .spelunking!), .end!, *(.goldenDie!))!
+  let character = State.Fields(NewGame).character
+  test.check("the first sage teaches Swift Boots", Rules.Learnable(character, config, .withChimney!) == *(.swiftBoots!))
+  test.check("so does the second", Rules.Learnable(character, config, .sharpRoof!) == *(.swiftBoots!, .spelunking!))
+  test.check("the third teaches nothing", Rules.Learnable(character, config, .smoothRoof!) == .end!)
+  let fast = Character.WithSkill(character, .swiftBoots!)
+  test.check("learned once, it isn't offered again", Rules.Learnable(fast, config, .withChimney!) == .end!)
+  test.check("only the allowed treasure", Rules.Treasures(character, config) == *(.goldenDie!))
+  test.check("and none once it is found", Rules.Treasures(Character.WithArtifact(character, .goldenDie!), config) == .end!)
 } in !

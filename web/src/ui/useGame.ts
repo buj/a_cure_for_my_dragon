@@ -5,7 +5,7 @@ import React from "react";
 import { Bot } from "../bot/bot";
 import type { Planner } from "../bot/planner";
 import type { Advice, HistoryEntry } from "../engine/data";
-import type { GameView, World } from "../engine/model";
+import type { GameConfig, GameView, World } from "../engine/model";
 import type { ParProgram } from "../engine/par";
 import type { SavedState } from "../engine/protocol";
 import { play, replay, resume } from "./driver";
@@ -15,8 +15,9 @@ import { SAVE_KEY, type Save } from "./save";
 
 // What starts a game: a new value starts a new game.
 export type Start =
-  // `random`: the setup is drawn from the seed instead of being played.
-  | { kind: "new"; seed: string; random: boolean; n: number }
+  // `random`: the start and the buildings are drawn from the seed instead of being picked. `config`: what the
+  // sages teach and what can be found (a saved game has its own).
+  | { kind: "new"; seed: string; random: boolean; config: GameConfig; n: number }
   | { kind: "load"; save: Save; n: number }
   // A game that is played again from event `from` (see `replay` in driver.ts), then carried on: `save` is
   // the game as it is, to come back to.
@@ -150,7 +151,7 @@ export function useGame(engine: Engine | null, start: Start | null, autoCollect:
         ? resume(program, player, start.save.state, start.save.ended, bridge, start.save.seed)
         : start.kind === "replay"
           ? replay(program, player, start.seed, start.save.state, start.save.ended, start.from, start.snapshot, bridge)
-          : play(program, player, start.seed, start.random, bridge);
+          : play(program, player, start.seed, start.random, start.config, bridge);
     run.catch((e: unknown) => {
       console.error(e);
       update((u) => ({ ...u, error: String(e) }));
@@ -207,5 +208,7 @@ export function useGame(engine: Engine | null, start: Start | null, autoCollect:
   const snapshot = () => lastSave.current;
   // The latest state the game is known to have gone through at or before event `at`, to start a replay from.
   const snapshotFor = (at: number): SavedState | undefined => [...snapshots.current].reverse().find((s) => s.at <= at)?.state;
-  return { ...ui, log, skipReplay, snapshot, snapshotFor, canUndo, undo, setAutoCollect, atTurn, botCanAct, askHint, botStep, autoplay, setAutoplay };
+  // The setup of the game on the board: before its first view (in the setup), the one it was started with.
+  const config = ui.view?.config ?? (start?.kind === "new" ? start.config : undefined);
+  return { ...ui, config, log, skipReplay, snapshot, snapshotFor, canUndo, undo, setAutoCollect, atTurn, botCanAct, askHint, botStep, autoplay, setAutoplay };
 }

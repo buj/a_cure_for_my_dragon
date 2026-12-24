@@ -30,7 +30,7 @@ import {
   type Village,
   type SavedState,
 } from "../engine/protocol";
-import type { Position, Recipe } from "../engine/model";
+import type { GameConfig, Position, Recipe } from "../engine/model";
 import type { Bridge } from "./prompts";
 
 // What the game offers after a pick in the setup: the setup so far, and the next pick.
@@ -48,8 +48,8 @@ import {
 } from "./text";
 
 // With `random`, the setup is not asked of the player: it is the random one from the seed.
-export async function play(program: ParProgram, bot: Bot, seed: string, random: boolean, ui: Bridge): Promise<void> {
-  const { world, setup } = await newGame(program, seed);
+export async function play(program: ParProgram, bot: Bot, seed: string, random: boolean, config: GameConfig, ui: Bridge): Promise<void> {
+  const { world, setup } = await newGame(program, seed, config);
   ui.board(world);
   // What the player (or the random setup) picks at each step.
   const chosen = random ? await randomSetUp(program, seed) : null;

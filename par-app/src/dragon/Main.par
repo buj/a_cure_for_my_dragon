@@ -22,8 +22,12 @@ import {
 export {
   type Play = Transformers.UndoGame
 
-  // A new game: give it a seed, set it up, then play.
-  dec NewGame : [String] Game.Setup<Play>
+  // A new game: give it a seed and what it is set up with, set it up, then play.
+  type Starting = choice {
+    .with(Types.Config) => Game.Setup<Play>,
+  }
+
+  dec NewGame : [String] Starting
 
   // What a setup picks: the starting hex, then the hexes of the beehive, the lily pond and the mushroom farm.
   type SetUpPicks = box choice {
@@ -75,8 +79,12 @@ export {
 }
 
 def NewGame = [seed] chan player {
-  let (state) player = Game.SetUp(seed, player)
-  player <> Load(state)
+  player.case {
+    .with(config) => {
+      let (state) player = Game.SetUp(seed, config, player)
+      player <> Load(state)
+    }
+  }
 }
 
 def RandomSetUp = [seed] do {
@@ -132,8 +140,8 @@ def LoadEndedWith = [seed, ended] do {
     .some seed => RestoreGame(seed, state),
   }
 } in rest.case {
-  .turn turn => Replay.Ending(view.actions, events).case {
-    .some(wanted, plan)! => Replay.Again(turn.act, wanted, plan),
+  .turn turn => Replay.Ending(State.Fields(state).config, view.actions, events).case {
+    .some(wanted, plan)! => Replay.Again(State.Fields(state).config, turn.act, wanted, plan),
     .none! => (view) .turn turn,
   },
   .won ending => (view) .won ending,

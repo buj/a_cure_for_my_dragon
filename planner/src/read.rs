@@ -27,12 +27,20 @@ type Counts = BTreeMap<String, u8>;
 pub struct View {
     turn: u16,
     pos: Position,
+    config: ConfigView,
     world: Vec<HexView>,
     character: CharacterView,
     recipes: Vec<RecipeView>,
     lost_pages: WheelView,
     last_visited_cave: Option<Position>,
     recipe_generator: GeneratorView,
+}
+
+/// What the game was set up with: what each sage (by name) teaches, and the artifacts there are.
+#[derive(Serialize, Deserialize)]
+struct ConfigView {
+    skills: BTreeMap<String, Vec<String>>,
+    treasures: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -216,7 +224,11 @@ impl Game {
             pages_drawn: 0,
             barrels_drawn: 0,
         };
-        let board = read_world(&view.world, &mut state)?;
+        let mut board = read_world(&view.world, &mut state)?;
+        for (sage, skills) in &view.config.skills {
+            board.sage_skills[index(&SAGES, sage)? as usize] = bits(&SKILLS, skills)?;
+        }
+        board.artifacts = bits(&ARTIFACTS, &view.config.treasures)?;
         state.pos = board.hex(view.pos)?;
         if let Some(cave) = view.last_visited_cave {
             state.last_cave = board.hex(cave)?;

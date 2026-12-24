@@ -1,7 +1,7 @@
 // The bot: a player of the game protocol (engine/protocol.ts), like the UI's driver, with the planner's
 // decisions for answers. It sees what the player sees, and can only choose what the game offers.
 import type { Action, Advice, Reason } from "../engine/data";
-import { AlchemicalResource, SageId, Skill, WorldTerrainType, type GameView, type InventoryOpt, type Position } from "../engine/model";
+import { AlchemicalResource, WorldTerrainType, type GameView, type InventoryOpt, type Position } from "../engine/model";
 import {
   openMenu,
   openPick,
@@ -23,15 +23,6 @@ import {
 } from "../engine/protocol";
 import type { Plan, Planner, Rolled, Step } from "./planner";
 import { SETUPS } from "./setups";
-
-const TAUGHT_BY: Record<Skill, SageId> = {
-  [Skill.HeftyPockets]: SageId.WithChimney,
-  [Skill.Negotiation]: SageId.WithChimney,
-  [Skill.Mountaineering]: SageId.SharpRoof,
-  [Skill.Spelunking]: SageId.SharpRoof,
-  [Skill.WoodlandExplorer]: SageId.SmoothRoof,
-  [Skill.SwiftBoots]: SageId.SmoothRoof,
-};
 
 // What the bot does next: one of the actions offered, for a step of the plan or its move.
 type Next = { action: Action; step: Step | null; reason: Reason; target: Position };
@@ -193,7 +184,7 @@ function nextOf(plan: Plan | null, view: GameView): Next | null {
   if (plan === null) return null;
   const step = plan.steps[0];
   if (step !== undefined) {
-    const action = view.actions.find((a) => isFor(a, step));
+    const action = view.actions.find((a) => isFor(a, step, view));
     return action === undefined ? null : { action, step, reason: reasonOf(action), target: action.pos };
   }
   const to = plan.move;
@@ -210,7 +201,7 @@ function nextOf(plan: Plan | null, view: GameView): Next | null {
   return { action, step: null, reason, target: goal.pos };
 }
 
-function isFor(a: Action, step: Step): boolean {
+function isFor(a: Action, step: Step, view: GameView): boolean {
   switch (step.kind) {
     case "build":
     case "village":
@@ -220,7 +211,7 @@ function isFor(a: Action, step: Step): boolean {
     case "merchant":
       return a.kind === step.kind;
     case "sage":
-      return a.kind === "sage" && step.lessons.every(([, skill]) => skill === null || TAUGHT_BY[skill] === a.sage);
+      return a.kind === "sage" && step.lessons.every(([, skill]) => skill === null || view.config.skills[a.sage].includes(skill));
     case "dialect":
     case "ingredients":
     case "give":

@@ -8,6 +8,7 @@ import {
   type LostPage,
   type Position,
   type Recipe,
+  SageId,
   Skill,
 } from "../engine/model";
 
@@ -57,6 +58,11 @@ export function skillStr(s: Skill): string {
     Spelunking: "Spelunking",
     Mountaineering: "Mountaineering",
   }[s];
+}
+
+// The sage's picture.
+export function sageImage(id: SageId): string {
+  return { WithChimney: "sageWithChimney.svg", SharpRoof: "sageSharp.svg", SmoothRoof: "sageSmooth.svg" }[id];
 }
 
 // The skill's symbol from the game sheet.
