@@ -5,7 +5,6 @@ import type { Action } from "./data";
 import { Position } from "./model";
 import { loadProgramSync, type ParProgram } from "./par";
 import {
-  botSetUp,
   load,
   newGame,
   openMenu,
@@ -64,24 +63,6 @@ describe("a scripted session", () => {
     const second = await readSetupView(afterBeehive.receive()[0]);
     expect(second.history).toHaveLength(2);
     expect(second.history[0]!.event.kind).toBe("start");
-  });
-
-  it("takes the bot's setup choices, one step at a time", async () => {
-    const picks = await botSetUp(program, "any seed");
-    const { setup } = await newGame(program, "any seed");
-    const home = await openPick(setup);
-    expect(home.options.some((p) => Position.equal(p, picks.start))).toBe(true);
-    const [, beehiveSetup] = await home.take(picks.start);
-    const beehive = await openPick(afterPick(beehiveSetup));
-    expect(beehive.options.some((p) => Position.equal(p, picks.beehive))).toBe(true);
-    const [, lilySetup] = await beehive.take(picks.beehive);
-    const lily = await openPick(afterPick(lilySetup));
-    expect(lily.options.some((p) => Position.equal(p, picks.lilyPond))).toBe(true);
-    const [, farmSetup] = await lily.take(picks.lilyPond);
-    const farm = await openPick(afterPick(farmSetup));
-    expect(farm.options.some((p) => Position.equal(p, picks.mushroomFarm))).toBe(true);
-    const [, game] = await farm.take(picks.mushroomFarm);
-    expect((await readView((await step(game)).view)).pos).toEqual(picks.start);
   });
 
   it("sets up and moves", async () => {

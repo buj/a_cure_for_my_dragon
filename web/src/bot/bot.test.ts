@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Position } from "../engine/model";
 import type { ParProgram } from "../engine/par";
-import { load, newGame, openPick, readView, sandbox, step, type Game, type SavedState } from "../engine/protocol";
+import { load, newGame, openPick, readView, sandbox, startReplay, step, type Game, type SavedState } from "../engine/protocol";
 import { Bot } from "./bot";
 import { botSetUp, loadEngineSync, playOut } from "./games";
 import type { Planner } from "./planner";
@@ -81,10 +81,36 @@ describe("the bot", () => {
     expect(ended.turn).toBeLessThan(60);
   });
 
-  it("wins a game", async () => {
+  it("wins a game, which can be replayed", async () => {
     const bot = new Bot(planner);
-    const ended = await playOut(bot, await botSetUp(program, bot, "0"));
-    expect(ended.kind).toBe("won");
-    expect(ended.turn).toBeLessThanOrEqual(80);
+    let game = await botSetUp(program, bot, "0");
+    let state: SavedState | undefined;
+    for (;;) {
+      const s = await step(game);
+      const view = await readView(s.view);
+      if (s.kind !== "turn") {
+        expect(s.kind).toBe("won");
+        expect(view.turn).toBeLessThanOrEqual(80);
+        s.ending.quit();
+        break;
+      }
+      const [saved, rest] = await s.turn.save();
+      state = saved;
+      const next = await step(rest);
+      if (next.kind !== "turn") throw new Error("saving changes nothing");
+      game = await bot.act(view, next.turn);
+    }
+    // Replayed from the seed, it comes to the same state (the one before the last action).
+    const started = await startReplay(program, "0", state!, 0);
+    if (started.kind !== "running") throw new Error(`the history makes no sense at ${started.at}`);
+    for (let running = started.running; ; ) {
+      const next = await (await running.receive()[1].receive())[1].next();
+      if (next.kind === "diverged") throw new Error(`the replay diverged at ${next.value}`);
+      if (next.kind === "done") {
+        expect(next.value).toEqual(state);
+        break;
+      }
+      running = next.rest.next();
+    }
   });
 });

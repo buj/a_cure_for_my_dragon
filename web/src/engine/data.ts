@@ -508,36 +508,11 @@ export function historyEntry(raw: Raw): HistoryEntry {
   return { turn: nat(t), event };
 }
 
-// What the bot would do (`Plan.Advice`): the action, the hex it heads for, and why.
+// What the bot would do: the action, the hex it heads for, and why.
 export type Reason =
   | { kind: "collect" | "build"; resource: AlchemicalResource }
   | { kind: "market" | "merchant" | "sage" | "marlon" | "village" | "cave" | "home" | "wander" };
 export type Advice = { action: Action; target: Position; reason: Reason };
-
-export function advice(raw: Raw): Advice {
-  const [a, target, why] = parts(raw, 3);
-  const { tag, value } = either(why);
-  let reason: Reason;
-  switch (tag) {
-    case "collect":
-    case "build":
-      reason = { kind: tag, resource: resource(value) };
-      break;
-    case "market":
-    case "merchant":
-    case "sage":
-    case "marlon":
-    case "village":
-    case "cave":
-    case "home":
-    case "wander":
-      reason = { kind: tag };
-      break;
-    default:
-      return fail("Plan.Reason", why);
-  }
-  return { action: action(a), target: pos(target), reason };
-}
 
 // The UI's view, from the fields of the game's `View` record (as protocol.gen.ts reads them).
 export function gameView(f: {

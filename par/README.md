@@ -30,8 +30,7 @@ keeping or rerolling dice, and quitting.
 
 They forward everything they don't change through `src/dragon/Relay.par`: one relay per sub-protocol,
 which passes it through while what comes after it changes. Relay.par is generated from the protocol
-types by `../tools/protogen`. `../par-app` stacks them, with the bot (`../par-bot`) on top: that's
-what the browser plays.
+types by `../tools/protogen`. `../par-app` stacks them: that's what the browser plays.
 
 **Replaying** (`src/dragon/Replay.par`): a recorded game (the history in a state, and the seed it began with)
 can be played again by a player that takes its choices from the events instead of a strategy. The events
@@ -51,9 +50,8 @@ compiler's memory grows with the square of the program's size, and the pinned fo
 game compiles in about 0.3 GB instead of 8.7). The code is in layered packages:
 - `../par-rules`: the rules;
 - `../par`: the flow, which depends on the rules;
-- `../par-bot`: the bot, which plays the flow;
-- `../par-app`: what the browser plays (the flow with its transformers and the bot);
-- `../par-tests/rules`, `../par-tests/game` and `../par-tests/bot`: tests for each.
+- `../par-app`: what the browser plays (the flow with its transformers);
+- `../par-tests/rules`, `../par-tests/game` and `../par-tests/app`: tests for each.
 
 `par check` has no `--max_interactions` flag, so the test packages serve as the check.
 

@@ -1,8 +1,7 @@
 [package]
-name = "dragon-bot-tests"
+name = "dragon-app-tests"
 
 [dependencies]
 app = "../../par-app"
-bot = "../../par-bot"
 game = "../../par"
 rules = "../../par-rules"

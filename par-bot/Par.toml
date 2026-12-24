@@ -1,6 +1,0 @@
-[package]
-name = "dragon-bot"
-
-[dependencies]
-game = "../par"
-rules = "../par-rules"

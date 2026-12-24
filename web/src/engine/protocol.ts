@@ -8,10 +8,9 @@ import * as G from "./protocol.gen";
 
 export * from "./protocol.gen";
 
-// The game as the browser plays it (`Main.Play`: the game with automatic collecting, undo, and the
-// bot at the player's side).
+// The game as the browser plays it (`Main.Play`: the game with automatic collecting and undo).
 export type Game = G.Play;
-export type Turn = G.AssistedRestTurn;
+export type Turn = G.UndoGameRestTurn;
 // The setup: pick the starting hex; after that and each of the next two picks, the game shows the setup so far.
 export type Setup = G.Pick<Position, G.SetupRestK<Game>>;
 export type CavePath<K> = G.CaveK<K>;
@@ -157,12 +156,6 @@ export async function startReplay(
 // A random setup from the seed (the same seed gives the same one): the same four positions.
 export function randomSetUp(program: ParProgram, seed: string) {
   return G.RandomSetUp(program, seed).read();
-}
-
-// What the bot would pick in the setup: the starting hex, then the hexes of the beehive, the lily pond and
-// the mushroom farm.
-export function botSetUp(program: ParProgram, seed: string) {
-  return G.BotSetUp(program, seed).read();
 }
 
 // A saved game, carried on. With the seed it began with, its past is replayed so that undo goes back through

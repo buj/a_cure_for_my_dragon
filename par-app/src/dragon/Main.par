@@ -1,5 +1,5 @@
 // The game as the browser plays it: the game flow (`../par`), with automatic collecting and undo
-// layered on by session transformers, and the bot (`../par-bot`) at the player's side.
+// layered on by session transformers.
 export module Main
 
 import {
@@ -17,23 +17,25 @@ import {
   @game/dragon/Game
   @game/dragon/Replay
   @game/dragon/Transformers
-  @bot/bot/Assist
-  @bot/bot/Bot
 }
 
 export {
-  type Play = Assist.Assisted
+  type Play = Transformers.UndoGame
 
   // A new game: give it a seed, set it up, then play.
   dec NewGame : [String] Game.Setup<Play>
 
-  // What the bot picks in the setup: the starting hex, then the hexes of the beehive, the lily pond and
-  // the mushroom farm. (The bot's choices don't depend on the seed; the UI plays them one at a time.)
-  dec BotSetUp : [String] Bot.SetUpPicks
+  // What a setup picks: the starting hex, then the hexes of the beehive, the lily pond and the mushroom farm.
+  type SetUpPicks = box choice {
+    .start => Types.Pos,
+    .beehive => Types.Pos,
+    .lilyPond => Types.Pos,
+    .mushroomFarm => Types.Pos,
+  }
 
-  // A random setup, from the seed (the same seed gives the same setup): the starting hex, then the hexes
-  // of the beehive, the lily pond and the mushroom farm, each drawn from the hexes the game offers.
-  dec RandomSetUp : [String] Bot.SetUpPicks
+  // A random setup, from the seed (the same seed gives the same setup), each hex drawn from those the game
+  // offers.
+  dec RandomSetUp : [String] SetUpPicks
 
   // Continues a saved game (a state from `.save`).
   dec Load : [State] Play
@@ -77,8 +79,6 @@ def NewGame = [seed] chan player {
   player <> Load(state)
 }
 
-def BotSetUp = [_] Bot.SetUpChoices(World.Default)
-
 def RandomSetUp = [seed] do {
   let world = World.Default
   // (Its own stream, apart from the one the game itself draws its dice from.)
@@ -100,7 +100,7 @@ def Draw = [options, rng] do {
   let (i) rng = Rng.Below(rng, List.Length(options))
 } in (Util.At(options, i, (0, 0)!)) rng
 
-def Load = [state] Assist.Assist(Transformers.Undoable(state, .true!))
+def Load = [state] Transformers.Undoable(state, .true!)
 
 def Restore = [seed] chan player {
   player.case {
@@ -110,13 +110,13 @@ def Restore = [seed] chan player {
 }
 
 dec RestoreGame : [String, State] Play
-def RestoreGame = [seed, state] Assist.Assist(Replay.States(seed, state).case {
+def RestoreGame = [seed, state] Replay.States(seed, state).case {
   .none! => Transformers.Undoable(state, .true!),
   .some states => List.Reverse(states).case {
     .end! => Transformers.Undoable(state, .true!),
     .item(first) _ => Transformers.UndoableFrom(first, state, List.Drop(states, 1), .true!),
   },
-})
+}
 
 def LoadEnded = [ended] LoadEndedWith(.none!, ended)
 
