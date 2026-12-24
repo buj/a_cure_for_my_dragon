@@ -1,0 +1,777 @@
+// Session transformers: each wraps a game and serves a richer one, forwarding everything it doesn't
+// change through the relays (Relay.par).
+//
+// - AutoCollect wraps the game: whenever the player stands next to a production building and has room
+//   for its good, it collects by itself. Adds `.autoCollect(on)` to turn it on or off.
+// - Undoable wraps AutoCollect: before each of the player's actions it remembers the state, and
+//   `.undo` goes back one action (also after the game has ended). An automatic collect is never an
+//   undo step of its own, since it happens inside the game Undoable wraps. When the game has ended,
+//   `.save` gives how it ended (`Ended`), so that a saved game can come back to the ending.
+// - Tidy wraps the plain game and serves the same one, with the options that can't do anything left out
+//   (see below). Undoable puts it under AutoCollect.
+export module Transformers
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @rules/dragon/Character
+  @rules/dragon/History
+  @rules/dragon/Inventory
+  @rules/dragon/Recipes
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+  dragon/Game
+  dragon/Player
+  dragon/Relay
+}
+
+export {
+  // The game, with automatic collecting.
+  type AutoGame = iterative@turn (Game.View) either {
+    .won!,
+    .deadEnd!,
+    .turn choice {
+      .act => Game.Pick<Game.Action, Game.Outcome<self@turn>>,
+      .save => (State) self@turn,
+      .autoCollect(Bool) => self@turn,
+      .quit* => !,
+    },
+  }
+
+  // The game, with automatic collecting and undo.
+  type UndoGame = iterative@turn (Game.View) either {
+    .won Ending<self@turn>,
+    .deadEnd Ending<self@turn>,
+    .turn choice {
+      .act => Game.Pick<Game.Action, Game.Outcome<self@turn>>,
+      // Back to before the last action.
+      .undo => self@turn,
+      .save => (State) self@turn,
+      .autoCollect(Bool) => self@turn,
+      .quit* => !,
+    },
+  }
+
+  type Ending<k> = choice {
+    .undo => k,
+    // How the game ended, to save it; then undo or quit.
+    .save => (Ended) choice {
+      .undo => k,
+      .quit* => !,
+    },
+    .quit* => !,
+  }
+
+  // A game that ended: the state before the action that ended it, and the events that action wrote (the
+  // oldest first; the last says how the game ended). Playing them again from the state comes back to the
+  // ending, with that action to undo (see `Replay.Again`).
+  type Ended = (State, List<History.Entry>)!
+
+  dec AutoCollect : [Bool, Game] AutoGame
+
+  // The game without the options that do nothing, in the same protocol (so it goes under any other
+  // transformer, and a player of the plain game can play it):
+  // - Market: a trade whose gain would all be thrown away for lack of room (and the market itself, when
+  //   no trade is left).
+  // - Marlon: giving more of an ingredient than the recipe still needs; an ingredient the character has
+  //   none of (or the recipe needs no more of) isn't asked about at all. Every recipe that still needs
+  //   ingredients is listed, even if nothing can be given to it (the game's log says nothing was given).
+  // The market and Marlon are still offered when they have nothing to do; asking for one then adds a
+  // `.nothingToDo` entry, with the reason, to the history in the view (not to the game's state, so it
+  // goes with the transformer: undoing or loading a game drops it).
+  dec Tidy : [Game] Game
+
+  // Starts from a state, with automatic collecting on or off.
+  dec Undoable : [State, Bool] UndoGame
+
+  // The same for a game that has a past: the state it began with, the state it is at, and the states
+  // before the player's actions that led to it (the latest first), which undo goes back through.
+  dec UndoableFrom : [State, State, List<State>, Bool] UndoGame
+}
+
+// ---- AutoCollect ----
+
+// What AutoCollect would collect now: a neighbouring production building whose good has room.
+dec AutoTarget : [Game.View] Option<(Types.Pos, Types.Resource)!>
+def AutoTarget = [view] do {
+  let inventory = Character.InventoryOf(view.character)
+  let capacity = view.capacity
+  let world = view.world
+} in List.First(List.FilterMap(World.Neighbours(world, view.pos), box [(p, (_, object, _)!)!] if {
+  object is .some o and o is .production resource and Inventory.GoodsOf(inventory, resource) < capacity => .some (p, resource)!,
+  else => .none!,
+}))
+
+// Takes the collect actions AutoCollect would take (at most six: one per neighbouring hex).
+dec Settle : [Bool, Game] Game
+def Settle = [on, game] Nat.Repeat(6).begin.case {
+  .end! => game,
+  .step more => let (view) rest = game in if {
+    on and AutoTarget(view) is .some(pos, resource)! => rest.case {
+      .turn turn =>
+        let (_) outcome = Player.Choose(turn.act, box [a] a == .collect(pos, resource)!) in
+        let game = Player.Finish(outcome) in
+        more.loop,
+      .won! => (view) .won!,
+      .deadEnd! => (view) .deadEnd!,
+    },
+    else => (view) rest,
+  },
+}
+
+def AutoCollect = [on, game] chan outer {
+  outer.begin@turn
+  let (view) rest = Settle(on, game)
+  outer(view)
+  rest.case {
+    .won! => { outer.won! }
+    .deadEnd! => { outer.deadEnd! }
+    .turn turn => {
+      outer.turn
+      outer.case {
+        .quit* => {
+          let ! = turn.quit
+          outer!
+        }
+        .save => {
+          let (state) game = turn.save
+          outer(state)
+          outer.loop@turn
+        }
+        .autoCollect(value) => {
+          let on = value
+          let game = (view) .turn turn
+          outer.loop@turn
+        }
+        .act => {
+          let (outcome) outer = Relay.Pick(turn.act, outer)
+          let (game) outer = Relay.Outcome(outcome, outer)
+          outer.loop@turn
+        }
+      }
+    }
+  }
+}
+
+// ---- Undoable ----
+
+// If the game is at a turn, its current state (taken with `.save`); the game, unread either way.
+dec Peek : [AutoGame] (Option<State>) AutoGame
+def Peek = [game] let (view) rest = game in rest.case {
+  .turn turn => let (state) game = turn.save in (.some state) game,
+  .won! => (.none!) (view) .won!,
+  .deadEnd! => (.none!) (view) .deadEnd!,
+}
+
+// The game one action back: from the latest remembered state (or the start), and the rest of them.
+dec Back : [List<State>, State, Bool] (AutoGame) List<State>
+def Back = [history, start, on] history.case {
+  .item(previous) older => (AutoCollect(on, Tidy(Game.Resume(previous)))) older,
+  .end! => (AutoCollect(on, Tidy(Game.Resume(start)))) .end!,
+}
+
+// How the game ended: the state before the last action (the latest remembered, or the start), and the
+// events written since it.
+dec EndOf : [List<State>, State, Game.View] Ended
+def EndOf = [history, start, view] do {
+  let before = history.case {
+    .item(previous) _ => previous,
+    .end! => start,
+  }
+  let known = List.Length(State.Fields(before).history)
+} in (before, List.Drop(List.Reverse(view.history), known))!
+
+def Undoable = [start, on] UndoableFrom(start, start, .end!, on)
+
+def UndoableFrom = [start, current, past, on] chan outer {
+  // The states before the player's actions, the latest first.
+  let history: List<State> = past
+  let game = AutoCollect(on, Tidy(Game.Resume(current)))
+  outer.begin@turn
+  let (current) game = Peek(game)
+  let (view) rest = game
+  outer(view)
+  rest.case {
+    .won! => {
+      outer.won
+      outer.case {
+        .quit* => { outer! }
+        .save => {
+          outer(EndOf(history, start, view))
+          outer.case {
+            .quit* => { outer! }
+            .undo => {
+              let (game) history = Back(history, start, on)
+              outer.loop@turn
+            }
+          }
+        }
+        .undo => {
+          let (game) history = Back(history, start, on)
+          outer.loop@turn
+        }
+      }
+    }
+    .deadEnd! => {
+      outer.deadEnd
+      outer.case {
+        .quit* => { outer! }
+        .save => {
+          outer(EndOf(history, start, view))
+          outer.case {
+            .quit* => { outer! }
+            .undo => {
+              let (game) history = Back(history, start, on)
+              outer.loop@turn
+            }
+          }
+        }
+        .undo => {
+          let (game) history = Back(history, start, on)
+          outer.loop@turn
+        }
+      }
+    }
+    .turn turn => {
+      outer.turn
+      outer.case {
+        .quit* => {
+          let ! = turn.quit
+          outer!
+        }
+        .save => {
+          outer(Util.OrElse(current, start))
+          let game = (view) .turn turn
+          outer.loop@turn
+        }
+        .autoCollect(value) => {
+          let on = value
+          let game = turn.autoCollect(value)
+          outer.loop@turn
+        }
+        .undo => {
+          let ! = turn.quit
+          let (game) history = Back(history, start, on)
+          outer.loop@turn
+        }
+        .act => {
+          let history = current.case {
+            .some state => .item(state) history,
+            .none! => history,
+          }
+          let (outcome) outer = Relay.Pick(turn.act, outer)
+          let (game) outer = Relay.Outcome(outcome, outer)
+          outer.loop@turn
+        }
+      }
+    }
+  }
+}
+
+// ---- Tidy ----
+
+// Why an action has nothing to offer, if it hasn't.
+dec Idleness : [Game.View, Game.Action] Option<History.Idle>
+def Idleness = [view, action] if {
+  action is .market _ and MarketHelps(view) == .false! => .some .market!,
+  action is .marlon _ and List.Count(view.recipes, box [recipe] Helps(Character.InventoryOf(view.character), recipe)) == 0 =>
+    .some .marlon!,
+  else => .none!,
+}
+
+// The view, with the actions Tidy offers.
+dec Tidied : [Game.View] Game.View
+def Tidied = [view] box case {
+  .turn => view.turn,
+  .pos => view.pos,
+  .world => view.world,
+  .character => view.character,
+  .capacity => view.capacity,
+  .recipes => view.recipes,
+  .wheel => view.wheel,
+  .lastCave => view.lastCave,
+  .generator => view.generator,
+  .history => view.history,
+  .actions => Util.Append(view.actions, Extras(view)),
+}
+
+// The market and Marlon next to the player that the game doesn't offer, since it has nothing for them.
+dec Extras : [Game.View] List<Game.Action>
+def Extras = [view] List.FilterMap(World.Neighbours(view.world, view.pos), box [(p, (_, object, _)!)!] ExtraAt(view, p, object))
+
+dec ExtraAt : [Game.View, Types.Pos, Option<World.Object>] Option<Game.Action>
+def ExtraAt = [view, p, object] if {
+  object is .some o => if {
+    o is .market! and List.Contains(view.actions, .market p) == .false! => .some .market p,
+    o is .marlon! and List.Contains(view.actions, .marlon p) == .false! => .some .marlon p,
+    else => .none!,
+  },
+  else => .none!,
+}
+
+// Why an action of Extras has nothing to offer.
+dec ReasonOf : [Game.Action] Option<History.Idle>
+def ReasonOf = [action] if {
+  action is .market _ => .some .market!,
+  action is .marlon _ => .some .marlon!,
+  else => .none!,
+}
+
+// A menu with no options, left at once.
+dec NoMenu : [<a, c, k> dual Game.Menu<a, c, k>] dual k
+def NoMenu = [<a, c, k> outer] chan result {
+  outer(.end!)
+  outer.begin@menu
+  outer.case {
+    .leave => {
+      result <> outer
+    }
+    .next => {
+      outer.end
+      outer.loop@menu
+    }
+  }
+}
+
+// Runs a pick on the player's channel; hands back the chosen element and the rest of the channel.
+dec PickLocal : [<a: data> (a) List<a>, <k> dual Game.Pick<a, k>] (a) dual k
+def PickLocal = [<a: data> (first) rest, <k> player] chan result {
+  player(.item(first) rest)
+  let current = first
+  let queue = rest
+  player.begin@pick
+  player(current)
+  player.case {
+    .take => {
+      result(current)
+      result <> player
+    }
+    .skip => {
+      let (current) queue = queue.case {
+        .item(next) more => (next) more,
+        .end! => (first) rest,
+      }
+      player.loop@pick
+    }
+  }
+}
+
+// Whether a trade gains anything: what is gained is not all thrown away for lack of room.
+dec Gains : [Game.View, Rules.Trade] Bool
+def Gains = [view, (cost, gain)!] do {
+  let inventory = Character.InventoryOf(view.character)
+  let paid = Inventory.Subtract(inventory, cost)->Util.OrElse(inventory)
+} in Inventory.Limit(Inventory.Add(paid, gain), view.capacity) != paid
+
+dec MarketHelps : [Game.View] Bool
+def MarketHelps = [view] List.Count(
+  List.FlatMap(*(.goodForGood!, .rubyForGoods!, .goodsForRuby!), box [kind] Rules.MarketTrades(view.character, kind)),
+  box [trade] Gains(view, trade),
+) > 0
+
+// How many of a good a recipe still needs, and how many of it has been given.
+dec NeedOf : [Recipes.Recipe, Types.Resource] Nat
+def NeedOf = [recipe, resource] recipe.case {
+  .collecting(_, _, required, collected)! =>
+    Nat.Max(0, Inventory.GetResource(required, resource) - Inventory.GetResource(collected, resource)),
+  .finished _ => 0,
+  .unknown _ => 0,
+  .dialect _ => 0,
+}
+
+// Whether something can be given to the recipe: it still needs a good the inventory has.
+dec Giveable : [Inventory.Inventory, Recipes.Recipe] Bool
+def Giveable = [inventory, recipe] List.Count(Types.Resources, box [r]
+  Nat.Min(Inventory.GoodsOf(inventory, r), NeedOf(recipe, r)) > 0) > 0
+
+// Whether Marlon can do something for the recipe.
+dec Helps : [Inventory.Inventory, Recipes.Recipe] Bool
+def Helps = [inventory, recipe] recipe.case {
+  .unknown(_, price)! => Inventory.RubiesOf(inventory) >= price,
+  .dialect(dialect, pages)! => Inventory.TranslatedOf(inventory, dialect) >= pages,
+  .collecting _ => Giveable(inventory, recipe),
+  .finished _ => .false!,
+}
+
+// The elements of a walk, as the game sends them; and of a menu.
+type MenuState<a, c, k> = iterative@menu choice {
+  .leave => k,
+  .next => either {
+    .item(a) choice {
+      .take => c,
+      .skip => self@menu,
+    },
+    .end self@menu,
+  },
+}
+
+// The next element of the walk that `keep` accepts, skipping the others (looking at `bound` elements
+// at most).
+dec NextInWalk : [<a: data, k> Game.Walk<a, k>, box [a] Bool, Nat] (a) choice {
+  .take => k,
+  .skip => Game.Walk<a, k>,
+}
+def NextInWalk = [<a: data, k> walk, keep, bound] Nat.Repeat(bound).begin.case {
+  .end! => let (x) walk = walk in (x) walk,
+  .step more => let (x) walk = walk in if {
+    keep(x) => (x) walk,
+    else => let walk = walk.skip in more.loop,
+  },
+}
+
+// The next option of the menu that `keep` accepts, skipping the others (looking at `bound` options at
+// most); `.end` if there is none.
+dec NextInMenu : [<a: data, c, k> MenuState<a, c, k>, box [a] Bool, Nat] either {
+  .item(a) choice {
+    .take => c,
+    .skip => MenuState<a, c, k>,
+  },
+  .end MenuState<a, c, k>,
+}
+def NextInMenu = [<a: data, c, k> menu, keep, bound] Nat.Repeat(bound).begin.case {
+  .end! => menu.next,
+  .step more => menu.next.case {
+    .end menu => .end menu,
+    .item(x) offer => if {
+      keep(x) => .item(x) offer,
+      else => let menu = offer.skip in more.loop,
+    },
+  },
+}
+
+// What `wanted` accepts of `all`, or everything if it accepts nothing.
+dec Lenient : [<a: data> List<a>, box [a] Bool] box [a] Bool
+def Lenient = [<a: data> all, wanted] let free = List.Count(all, wanted) == 0 in box [x] free or wanted(x)
+
+// Walks through the elements `keep` accepts (all of them, if it accepts none), given the list the game
+// sent first. Skips the others in the game's walk.
+dec WalkWhere : [<a: data> List<a>, <k1> Game.Walk<a, k1>, <k2> dual Game.Pick<a, k2>, box [a] Bool] (a) (k1) dual k2
+def WalkWhere = [<a: data> all, <k1> walk, <k2> outer, wanted] chan result {
+  let keep = Lenient(all, wanted)
+  outer(List.Filter(all, keep))
+  outer.begin@pick
+  let (x) offer = NextInWalk(walk, keep, List.Length(all) + 1)
+  outer(x)
+  outer.case {
+    .skip => {
+      let walk = offer.skip
+      outer.loop@pick
+    }
+    .take => {
+      result(x)
+      result(offer.take)
+      result <> outer
+    }
+  }
+}
+
+dec PickWhere : [<a: data, k1> Game.Pick<a, k1>, <k2> dual Game.Pick<a, k2>, box [a] Bool] (a) (k1) dual k2
+def PickWhere = [<a: data, k1> inner, <k2> outer, keep] let (all) walk = inner in WalkWhere(all, walk, outer, keep)
+
+// A menu of the options `keep` accepts. Hands back the option taken, with what follows it, or what
+// follows leaving.
+dec MenuWhere : [<a: data, c1, k1> Game.Menu<a, c1, k1>, <c2, k2> dual Game.Menu<a, c2, k2>, box [a] Bool] either {
+  .chosen(a) (c1) dual c2,
+  .k(k1) dual k2,
+}
+def MenuWhere = [<a: data, c1, k1> inner, <c2, k2> outer, keep] chan result {
+  let (all) menu = inner
+  outer(List.Filter(all, keep))
+  outer.begin@menu
+  outer.case {
+    .leave => {
+      let menu = menu.leave
+      result.k(menu)
+      result <> outer
+    }
+    .next => {
+      NextInMenu(menu, keep, List.Length(all) + 1).case {
+        .end menu => {
+          outer.end
+          outer.loop@menu
+        }
+        .item(x) offer => {
+          outer.item(x)
+          outer.case {
+            .skip => {
+              let menu = offer.skip
+              outer.loop@menu
+            }
+            .take => {
+              result.chosen(x)
+              result(offer.take)
+              result <> outer
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The market: only the trades that gain something.
+dec Market : [<k1> Game.Market<k1>, <k2> dual Game.Market<k2>, Game.View] (k1) dual k2
+def Market = [<k1> inner, <k2> outer, view] chan result {
+  outer.begin@market
+  MenuWhere(inner, outer, box [trade] Gains(view, trade)).case {
+    .chosen(_) (inner) outer => {
+      let (view) inner = inner
+      outer(Tidied(view))
+      outer.loop@market
+    }
+    .k(inner) outer => {
+      result(inner)
+      result <> outer
+    }
+  }
+}
+
+// Giving to a recipe: how many of each good, no more than it still needs. A good that can't be given
+// isn't asked about. Hands back the view the game shows afterwards (also sent on).
+dec Give : [<k1> Game.Give<k1>, <k2> dual Game.Give<k2>, Recipes.Recipe] (Game.View) (k1) dual k2
+def Give = [<k1> inner, <k2> outer, recipe] chan result {
+  inner.begin@give
+  inner.case {
+    .amount inner => {
+      let (resource) inner = inner
+      let (all) walk = inner
+      let need = NeedOf(recipe, resource)
+      if List.Count(all, box [n] n <= need) <= 1 => {
+        // Only giving none is left.
+        let (_) walk = walk
+        let inner = walk.take
+        inner.loop@give
+      }
+      outer.amount
+      outer(resource)
+      let (_) (inner) outer = WalkWhere(all, walk, outer, box [n] n <= need)
+      inner.loop@give
+    }
+    .done inner => {
+      outer.done
+      let (after) inner = inner
+      outer(after)
+      let (view) inner = inner
+      outer(Tidied(view))
+      result(view)
+      result(inner)
+      result <> outer
+    }
+  }
+}
+
+// Marlon: giving is capped at what a recipe needs. The game shows the view after each service, which
+// tells what he has to work with.
+dec Marlon : [<k1> Game.Marlon<k1>, <k2> dual Game.Marlon<k2>, Game.View] (k1) dual k2
+def Marlon = [<k1> inner, <k2> outer, view] chan result {
+  outer.begin@marlon
+  outer.case {
+    .leave => {
+      let inner = inner.leave
+      result(inner)
+      result <> outer
+    }
+    .revealDialect => {
+      let inner = inner.revealDialect
+      Relay.Menu(inner, outer).case {
+        .chosen(inner) outer => {
+          let (inner) outer = Relay.Reveal(inner, outer)
+          let (view) inner = inner
+          outer(Tidied(view))
+          outer.loop@marlon
+        }
+        .k(inner) outer => {
+          outer.loop@marlon
+        }
+      }
+    }
+    .revealIngredients => {
+      let inner = inner.revealIngredients
+      Relay.Menu(inner, outer).case {
+        .chosen(inner) outer => {
+          let (inner) outer = Relay.Reveal(inner, outer)
+          let (inner) outer = Relay.Reveal(inner, outer)
+          let (inner) outer = Relay.Reveal(inner, outer)
+          let (view) inner = inner
+          outer(Tidied(view))
+          outer.loop@marlon
+        }
+        .k(inner) outer => {
+          outer.loop@marlon
+        }
+      }
+    }
+    .give => {
+      let inner = inner.give
+      MenuWhere(inner, outer, box [_] .true!).case {
+        .chosen(index) (inner) outer => {
+          let (view) (inner) outer = Give(inner, outer, Util.At(view.recipes, index, .unknown (0, 0)!))
+          outer.loop@marlon
+        }
+        .k(inner) outer => {
+          outer.loop@marlon
+        }
+      }
+    }
+  }
+}
+
+// Relay.Outcome, with the market and Marlon tidied.
+dec Outcome : [<k1> Game.Outcome<k1>, <k2> dual Game.Outcome<k2>, Game.View] (k1) dual k2
+def Outcome = [<k1> inner, <k2> outer, view] chan result {
+  inner.case {
+    .market inner => {
+      outer.market
+      let (inner) outer = Market(inner, outer, view)
+      result(inner)
+      result <> outer
+    }
+    .marlon inner => {
+      outer.marlon
+      let (inner) outer = Marlon(inner, outer, view)
+      result(inner)
+      result <> outer
+    }
+    .built inner => {
+      outer.built
+      let (x1) inner = inner
+      outer(x1)
+      result(inner)
+      result <> outer
+    }
+    .cave inner => {
+      outer.cave
+      let (inner) outer = Relay.Cave(inner, outer)
+      result(inner)
+      result <> outer
+    }
+    .collected inner => {
+      outer.collected
+      let (x2) inner = inner
+      outer(x2)
+      result(inner)
+      result <> outer
+    }
+    .merchant inner => {
+      outer.merchant
+      let (inner) outer = Relay.Merchant(inner, outer)
+      result(inner)
+      result <> outer
+    }
+    .moved inner => {
+      outer.moved
+      result(inner)
+      result <> outer
+    }
+    .portal inner => {
+      outer.portal
+      let (inner) outer = Relay.Pick(inner, outer)
+      result(inner)
+      result <> outer
+    }
+    .sage inner => {
+      outer.sage
+      let (inner) outer = Relay.Sage(inner, outer)
+      result(inner)
+      result <> outer
+    }
+    .village inner => {
+      outer.village
+      let (inner) outer = Relay.Village(inner, outer)
+      result(inner)
+      result <> outer
+    }
+  }
+}
+
+def Tidy = [game] chan outer {
+  let game = game
+  outer.begin@turn
+  let (view) rest = game
+  outer(Tidied(view))
+  rest.case {
+    .won! => { outer.won! }
+    .deadEnd! => { outer.deadEnd! }
+    .turn turn => {
+      outer.turn
+      outer.case {
+        .quit* => {
+          let ! = turn.quit
+          outer!
+        }
+        .save => {
+          let (state) game = turn.save
+          outer(state)
+          outer.loop@turn
+        }
+        .act => {
+          let (action) outer = PickLocal(Util.NonEmpty(Util.Append(view.actions, Extras(view)), .move view.pos), outer)
+          let offered = List.Contains(view.actions, action)
+          let idle = if { offered => Idleness(view, action), else => ReasonOf(action) }
+          if idle is .none! => {
+            let (_) outcome = Player.Choose(turn.act, box [b] b == action)
+            let (game) outer = Outcome(outcome, outer, view)
+            outer.loop@turn
+          }
+          // Nothing to do there: the game goes on from its state with a note in the history saying so.
+          let why = Util.OrElse(idle, .market!)
+          let (state) game = turn.save
+          let ! = Player.Quit(game)
+          let (view) rest = Game.Resume(State.Record(state, .nothingToDo why))
+          rest.case {
+            .won! => {
+              // (Not reached: a note doesn't end the game.)
+              outer.moved
+              let game = (view) .won!
+              outer.loop@turn
+            }
+            .deadEnd! => {
+              outer.moved
+              let game = (view) .deadEnd!
+              outer.loop@turn
+            }
+            .turn turn => {
+              if offered => {
+                let (_) outcome = Player.Choose(turn.act, box [b] b == action)
+                let (game) outer = Outcome(outcome, outer, view)
+                outer.loop@turn
+              }
+              // The game doesn't offer it: empty menus, left at once.
+              let game = (view) .turn turn
+              if action is .market _ => {
+                outer.market
+                outer.begin@market
+                let outer = NoMenu(outer)
+                outer.loop@turn
+              }
+              outer.marlon
+              outer.begin@marlon
+              outer.case {
+                .leave => {
+                  outer.loop@turn
+                }
+                .revealDialect => {
+                  let outer = NoMenu(outer)
+                  outer.loop@marlon
+                }
+                .revealIngredients => {
+                  let outer = NoMenu(outer)
+                  outer.loop@marlon
+                }
+                .give => {
+                  let outer = NoMenu(outer)
+                  outer.loop@marlon
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,577 @@
+// Replaying a game from its history. The game is deterministic: from the same state, the same choices
+// give the same dice. So a recorded game (its history, and the seed it began with) can be played again
+// by a player that takes its choices from the events instead of from a strategy, as the bot does.
+//
+// The events are cut into units, each what one action of the player left behind (a move; a trade; a
+// translation with the skill learned after it; a whole cave visit, and so on). A unit is played on the
+// plain game, as a player would, and checked against the events it was made from: the game must write
+// the same history. So a history that doesn't replay (rules that changed since) is found out at the
+// first event that differs.
+export module Replay
+
+import {
+  @core/Bool
+  @core/List
+  @core/Nat
+  @core/Option
+  @core/String
+  @rules/dragon/History
+  @rules/dragon/Inventory
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/World
+  dragon/Game
+  dragon/Player
+}
+
+export {
+  // The replay, as the player of it sees it. It starts by saying whether the history makes sense at
+  // all (its setup, and the first part up to where it was asked to start).
+  type Replay = either {
+    // The history can't be replayed: the event at this index (from 0, the setup included) is where it
+    // stops making sense.
+    .diverged(Nat)!,
+    .running Running,
+  }
+
+  // The game as it stands (its view, and its state: a point to start a replay from later), then either the
+  // replay is over (and the state to carry on playing from), it fell apart, or the player asks for the next
+  // unit.
+  type Running = iterative@step (Game.View) (State) either {
+    .done(State)!,
+    .diverged(Nat)!,
+    .more choice {
+      .next => self@step,
+      .quit* => !,
+    },
+  }
+
+  // Replays a game from its beginning: the history of `final` (a game's state, so with all it has
+  // recorded), for a game begun with this seed. The replay starts from the last point at or before
+  // event `from` where an action had just been completed.
+  dec Start : [String, State, Nat] Replay
+
+  // The same from any state the game went through: `initial`, whose history is the beginning of `final`'s.
+  // The events after it are what is replayed.
+  dec From : [State, State, Nat] Replay
+
+  // Every state a game went through, replayed from its beginning: for a game begun with this seed, the
+  // states after each unit of the history of `final` (a game's state), the latest first. The head is
+  // `final` itself, the last the game as it was set up. None if the history doesn't replay.
+  dec States : [String, State] Option<List<State>>
+
+  // What the player of one action chose, in what is needed to play it again.
+  type Wanted = either {
+    .move Types.Pos,
+    .collect Types.Resource,
+    .build(Types.Pos, Types.Resource)!,
+    .market!,
+    .merchant!,
+    .marlon!,
+    // A sage; the one who teaches this skill, if there is one.
+    .sage Option<Types.Skill>,
+    .village Types.Pos,
+    .cave Types.Pos,
+    .portal Types.Pos,
+    // Not an action: a note the session transformer Tidy put in the history (nothing was to be done).
+    .idle History.Idle,
+  }
+
+  // What it chose inside the action. Lists of bools: for each die roll the Golden Die offered, whether
+  // the player rolled again.
+  type Plan = either {
+    .nothing!,
+    .trade(Inventory.Inventory, Inventory.Inventory)!,
+    .swap(Types.Dialect, Types.Dialect)!,
+    // A page translated, and the skill learned after it.
+    .translate(Types.Dialect, Option<Types.Skill>)!,
+    .dialect(Nat, List<Bool>)!,
+    .ingredients(Nat, List<Bool>)!,
+    .give(Nat, Inventory.PerResource)!,
+    // A village: the rolls of the page revealed (first or second), and whether a page was bought first.
+    .village(Bool, List<Bool>)!,
+    // A cave: the rolls, whether the player went to the treasure chest, and where it came out.
+    .cave(List<Bool>, Bool, Types.Pos)!,
+    .portal Types.Pos,
+  }
+
+  // The action's choices, and how many events they are.
+  type Unit = (Wanted, Plan, Nat)!
+
+  dec Decode : [List<History.Entry>] Option<Unit>
+
+  // The action that ended a game (`Transformers.Ended`), to play it again on a turn: its choices, if the
+  // events (the oldest first) are one action, and how it ended, and the turn's actions include it.
+  dec Ending : [List<Game.Action>, List<History.Entry>] Option<(Wanted, Plan)!>
+
+  // Plays an action again on any game's turn (its `.act`), as the player chose it.
+  dec Again : [<k> Game.Pick<Game.Action, Game.Outcome<k>>, Wanted, Plan] k
+}
+
+// ---- Cutting the events into units ----
+
+// The die rolls the Golden Die offered at the start of the events (whether the player rolled again),
+// and the events after them.
+dec Dice : [List<History.Entry>] (List<Bool>) List<History.Entry>
+def Dice = [events] do {
+  let found: List<Bool> = .end!
+} in Nat.Repeat(List.Length(events)).begin.case {
+  .end! => (List.Reverse(found)) events,
+  .step more => if {
+    events is .item((_, event)!) rest and event is .goldenDie(_, again)! => do {
+      let found = .item(again) found
+      let events = rest
+    } in more.loop,
+    else => (List.Reverse(found)) events,
+  },
+}
+
+// A cave visit, after its first barrel: all the rolls it offered, whether the player went to the
+// treasure chest, where the cave is and where the player came out, and how many events it took
+// (up to the one that says the player came out).
+dec CaveSpan : [List<Bool>, List<History.Entry>] Option<(List<Bool>, Bool, Types.Pos, Types.Pos, Nat)!>
+def CaveSpan = [dice, events] do {
+  let found = List.Reverse(dice)
+  let treasure: Bool = .false!
+  let count: Nat = 0
+} in Nat.Repeat(List.Length(events) + 1).begin.case {
+  .end! => .none!,
+  .step more => events.case {
+    .end! => .none!,
+    .item((_, event)!) rest => if {
+      event is .leftCave(cave, exit)! => .some (List.Reverse(found), treasure, cave, exit, count + 1)!,
+      event is .goldenDie(_, again)! => do {
+        let found = .item(again) found
+        let events = rest
+        let count = count + 1
+      } in more.loop,
+      event is .barrel _ => do {
+        let events = rest
+        let count = count + 1
+      } in more.loop,
+      event is .artifact _ or event is .emptyChest! => do {
+        let treasure: Bool = .true!
+        let events = rest
+        let count = count + 1
+      } in more.loop,
+      else => .none!,
+    },
+  },
+}
+
+// What the player did in the first unit of the events.
+def Decode = [events] do {
+  let (dice) rest = Dice(events)
+  let rolls = List.Length(dice)
+} in rest.case {
+  .end! => .none!,
+  .item((_, event)!) after => event.case {
+    .start _ => .none!,
+    .placed _ => .none!,
+    .learned _ => .none!,
+    .potion _ => .none!,
+    .artifact _ => .none!,
+    .emptyChest! => .none!,
+    .goldenDie _ => .none!,
+    .leftCave _ => .none!,
+    .nothingToDo why => .some (.idle why, .nothing!, rolls + 1)!,
+    .won! => .none!,
+    .deadEnd! => .none!,
+    .moved p => .some (.move p, .nothing!, rolls + 1)!,
+    .collected r => .some (.collect r, .nothing!, rolls + 1)!,
+    .built(p, r)! => .some (.build(p, r)!, .nothing!, rolls + 1)!,
+    .traded(cost, gain)! => .some (.market!, .trade(cost, gain)!, rolls + 1)!,
+    .swapped(give, get)! => .some (.merchant!, .swap(give, get)!, rolls + 1)!,
+    .translated d => if {
+      after is .item((_, next)!) _ and next is .learned skill =>
+        .some (.sage .some skill, .translate(d, .some skill)!, rolls + 2)!,
+      else => .some (.sage .none!, .translate(d, .none!)!, rolls + 1)!,
+    },
+    .dialect(i, _)! => .some (.marlon!, .dialect(i, dice)!, rolls + 1)!,
+    .ingredients(i, _, _, _)! => .some (.marlon!, .ingredients(i, dice)!, rolls + 1)!,
+    .gave(i, goods)! => if {
+      after is .item((_, next)!) _ and next is .potion _ => .some (.marlon!, .give(i, goods)!, rolls + 2)!,
+      else => .some (.marlon!, .give(i, goods)!, rolls + 1)!,
+    },
+    .page(pos, _)! => .some (.village pos, .village(.false!, dice)!, rolls + 1)!,
+    .bought(pos, _)! => do {
+      let (second) later = Dice(after)
+    } in if {
+      later is .item((_, next)!) _ and next is .page(there, _)! and there == pos =>
+        .some (.village pos, .village(.true!, second)!, rolls + 1 + List.Length(second) + 1)!,
+      else => .some (.village pos, .village(.true!, .end!)!, rolls + 1)!,
+    },
+    .barrel _ => CaveSpan(dice, after).case {
+      .none! => .none!,
+      .some(rolled, treasure, cave, exit, count)! =>
+        .some (.cave cave, .cave(rolled, treasure, exit)!, rolls + 1 + count)!,
+    },
+    .portal(portal, exit)! => .some (.portal portal, .portal exit, rolls + 1)!,
+  },
+}
+
+// ---- Playing a unit ----
+
+dec Matches : [Wanted, Game.Action] Bool
+def Matches = [wanted, action] wanted.case {
+  .move p => action == .move p,
+  .collect r => if {
+    action is .collect(_, found)! => found == r,
+    else => .false!,
+  },
+  .build(p, r)! => action == .build(p, r)!,
+  .market! => action is .market _,
+  .merchant! => action is .merchant _,
+  .marlon! => action is .marlon _,
+  .sage skill => if {
+    action is .sage(_, id)! => skill.case {
+      .none! => .true!,
+      .some s => List.Contains(Types.SageSkills(id), s),
+    },
+    else => .false!,
+  },
+  .village p => action == .village p,
+  .cave p => action == .cave p,
+  .portal p => action == .portal p,
+  .idle _ => .false!,
+}
+
+// A die roll, answered as the player did: the Golden Die's offer is taken up (or not) as recorded.
+// Gives the result and the decisions that were left.
+dec RollBy : [<a: data, k> Game.Reveal<a, k>, List<Bool>] (a) (List<Bool>) k
+def RollBy = [<a: data, k> reveal, decisions] reveal.case {
+  .shown(x) k => (x) (decisions) k,
+  .offer(x) c => decisions.case {
+    .end! => (x) (.end!) c.keep,
+    .item(again) rest => if {
+      again => let (y) k = c.reroll in (y) (rest) k,
+      else => (x) (rest) c.keep,
+    },
+  },
+}
+
+dec ExitTo : [<k> Game.Pick<Types.Pos, k>, Types.Pos] k
+def ExitTo = [<k> pick, pos] let (_) k = Player.Choose(pick, box [p] p == pos) in k
+
+// Gives Marlon what the recipe took (the amounts of the goods it still needed).
+dec GiveBy : [<k> Game.Give<k>, Inventory.PerResource] k
+def GiveBy = [<k> give, goods] give.begin.case {
+  .done(_) k => let (_) k = k in k,
+  .amount(r) amounts => do {
+    let (_) give = Player.Choose(amounts, box [n] n == Inventory.GetResource(goods, r))
+  } in give.loop,
+}
+
+// What the player did after choosing the action, as the plan says; what isn't in the plan is left.
+dec Follow : [<k> Game.Outcome<k>, Plan] k
+def Follow = [<k> outcome, plan] outcome.case {
+  .moved game => game,
+  .collected(_) game => game,
+  .built(_) game => game,
+  .market market => if {
+    plan is .trade(cost, gain)! => Player.Select(market, box [t] t == (cost, gain)!).case {
+      .chosen(_) again => let (_) again = again in Player.Leave(again),
+      .left game => game,
+    },
+    else => Player.Leave(market),
+  },
+  .merchant merchant => if {
+    plan is .swap(give, get)! => Player.Select(merchant, box [s] s == (give, get)!).case {
+      .chosen(_) again => let (_) again = again in Player.Leave(again),
+      .left game => game,
+    },
+    else => Player.Leave(merchant),
+  },
+  .sage sage => if {
+    plan is .translate(dialect, learn)! => Player.Select(sage, box [d] d == dialect).case {
+      .chosen(_) shown => do {
+        let (_) teaching = shown
+      } in teaching.case {
+        .nothing again => Player.Leave(again),
+        .offer skills => learn.case {
+          .none! => Player.Leave(Player.Leave(skills)),
+          .some wanted => Player.Select(skills, box [s] s == wanted).case {
+            .chosen(_) again => let (_) again = again in Player.Leave(again),
+            .left again => Player.Leave(again),
+          },
+        },
+      },
+      .left game => game,
+    },
+    else => Player.Leave(sage),
+  },
+  .marlon marlon => if {
+    plan is .dialect(i, rolls)! => Player.Select(marlon.revealDialect, box [x] x == i).case {
+      .chosen(_) reveal => do {
+        let (_) (_) again = RollBy(reveal, rolls)
+        let (_) again = again
+      } in again.leave,
+      .left again => again.leave,
+    },
+    plan is .ingredients(i, rolls)! => Player.Select(marlon.revealIngredients, box [x] x == i).case {
+      .chosen(_) reveal => do {
+        let (_) (rolls) reveal = RollBy(reveal, rolls)
+        let (_) (rolls) reveal = RollBy(reveal, rolls)
+        let (_) (_) again = RollBy(reveal, rolls)
+        let (_) again = again
+      } in again.leave,
+      .left again => again.leave,
+    },
+    plan is .give(i, goods)! => Player.Select(marlon.give, box [x] x == i).case {
+      .chosen(_) give => do {
+        let again = GiveBy(give, goods)
+      } in again.leave,
+      .left again => again.leave,
+    },
+    else => marlon.leave,
+  },
+  .village village => do {
+    let rolls = if {
+      plan is .village(_, found)! => found,
+      else => .end!,
+    }
+  } in village.case {
+    .revealed r => do {
+      let (_) (_) game = RollBy(r, rolls)
+      let (_) game = game
+    } in game,
+    .bought(_) shown => do {
+      let (_) next = shown
+    } in next.case {
+      .soldOut game => game,
+      .revealed r => do {
+        let (_) (_) game = RollBy(r, rolls)
+        let (_) game = game
+      } in game,
+    },
+  },
+  .cave cave => if {
+    plan is .cave(rolls, treasure, exit)! => do {
+      let (_) (rolls) path = RollBy(cave, rolls)
+      let (_) path = path
+    } in if {
+      treasure => path.treasure.case {
+        .empty pick => let (_) pick = pick in ExitTo(pick, exit),
+        .found r => do {
+          let (_) (_) pick = RollBy(r, rolls)
+          let (_) pick = pick
+        } in ExitTo(pick, exit),
+      },
+      else => do {
+        let (_) (_) pick = RollBy(path.barrel, rolls)
+        let (_) pick = pick
+      } in ExitTo(pick, exit),
+    },
+    else => Player.Finish(.cave cave),
+  },
+  .portal pick => if {
+    plan is .portal exit => ExitTo(pick, exit),
+    else => Player.Finish(.portal pick),
+  },
+}
+
+def Ending = [actions, events] Decode(events).case {
+  .none! => .none!,
+  .some(wanted, plan, count)! => if {
+    List.Length(events) == count + 1 and List.Any(actions, box [a] Matches(wanted, a)) => .some (wanted, plan)!,
+    else => .none!,
+  },
+}
+
+def Again = [<k> pick, wanted, plan] let (_) outcome = Player.Choose(pick, box [a] Matches(wanted, a)) in Follow(outcome, plan)
+
+// The state a game is in, if it is at a turn.
+dec Settle : [Game.Game] Option<State>
+def Settle = [game] let (_) rest = game in rest.case {
+  .won! => .none!,
+  .deadEnd! => .none!,
+  .turn turn => do {
+    let (state) game = turn.save
+    let ! = Player.Quit(game)
+  } in .some state,
+}
+
+// Whether the state's history ends with these events (the oldest first).
+dec Wrote : [State, List<History.Entry>] Bool
+def Wrote = [state, events] List.Take(State.Fields(state).history, List.Length(events)) == List.Reverse(events)
+
+// Plays one unit on the plain game, as a player would; the state after it, if the game wrote the very
+// events the unit was made from.
+dec Perform : [State, List<History.Entry>, Wanted, Plan, Nat] Option<State>
+def Perform = [state, events, wanted, plan, count] if {
+  // A note is written again as it is.
+  wanted is .idle why => do {
+    let next = State.Record(state, .nothingToDo why)
+  } in if {
+    Wrote(next, List.Take(events, count)) => .some next,
+    else => .none!,
+  },
+  else => Play1(state, events, wanted, plan, count),
+}
+
+dec Play1 : [State, List<History.Entry>, Wanted, Plan, Nat] Option<State>
+def Play1 = [state, events, wanted, plan, count] do {
+  let (view) rest = Game.Resume(state)
+} in rest.case {
+  .won! => .none!,
+  .deadEnd! => .none!,
+  .turn turn => if {
+    List.Any(view.actions, box [a] Matches(wanted, a)) => do {
+      let (_) outcome = Player.Choose(turn.act, box [a] Matches(wanted, a))
+    } in Settle(Follow(outcome, plan)).case {
+      .none! => .none!,
+      .some next => if {
+        Wrote(next, List.Take(events, count)) => .some next,
+        else => .none!,
+      },
+    },
+    else => do {
+      let ! = turn.quit
+    } in .none!,
+  },
+}
+
+// ---- Replaying ----
+
+dec ViewOf : [State] Game.View
+def ViewOf = [state] do {
+  let (view) rest = Game.Resume(state)
+  let ! = Player.Quit((view) rest)
+} in view
+
+// The game as it was set up: the start, and where the three buildings went, are the first events.
+dec Initial : [String, List<History.Entry>] Option<State>
+def Initial = [seed, events] if {
+  events is .item((_, first)!) r1 and first is .start home
+    and r1 is .item((_, second)!) r2 and second is .placed(honeyGood, honey)! and honeyGood == .honey!
+    and r2 is .item((_, third)!) r3 and third is .placed(lilyGood, lily)! and lilyGood == .waterlily!
+    and r3 is .item((_, fourth)!) _ and fourth is .placed(farmGood, farm)! and farmGood == .mushroom! =>
+    .some Rules.Setup(World.Default, home, honey, lily, farm, Rng.FromSeed(seed)),
+  else => .none!,
+}
+
+type Forward = either {
+  // The event at this index is where the replay fell apart.
+  .failed Nat,
+  // Played up to here: the state, the events left, and how many events were played.
+  .stopped(State, List<History.Entry>, Nat)!,
+}
+
+// Plays the units while the next one ends at or before event `limit`.
+dec Forward : [State, List<History.Entry>, Nat, Nat] Forward
+def Forward = [state, events, index, limit] Nat.Repeat(List.Length(events) + 1).begin.case {
+  .end! => .stopped(state, events, index)!,
+  .step more => Decode(events).case {
+    .none! => if {
+      events == .end! => .stopped(state, events, index)!,
+      else => .failed index,
+    },
+    .some(wanted, plan, count)! => if {
+      index + count > limit => .stopped(state, events, index)!,
+      else => Perform(state, events, wanted, plan, count).case {
+        .none! => .failed index,
+        .some next => do {
+          let state = next
+          let events = List.Drop(events, count)
+          let index = index + count
+        } in more.loop,
+      },
+    },
+  },
+}
+
+// The replay that goes on from this state, one unit at a time. At the end, the state it comes to must be
+// the state the history was taken from.
+dec Play : [State, List<History.Entry>, State, Nat] Running
+def Play = [state, events, final, index] chan player {
+  let failed: Bool = .false!
+  player.begin@step
+  player(ViewOf(state))
+  player(state)
+  if failed => {
+    player.diverged(index)
+    player!
+  }
+  if events == .end! => {
+    if state == final => {
+      player.done(state)
+      player!
+    }
+    player.diverged(index)
+    player!
+  }
+  player.more
+  player.case {
+    .quit* => { player! }
+    .next => {
+      Decode(events).case {
+        .none! => {
+          let failed: Bool = .true!
+          player.loop@step
+        }
+        .some(wanted, plan, count)! => {
+          Perform(state, events, wanted, plan, count).case {
+            .none! => {
+              let failed: Bool = .true!
+              player.loop@step
+            }
+            .some next => {
+              let state = next
+              let events = List.Drop(events, count)
+              let index = index + count
+              player.loop@step
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+def Start = [seed, final, from] do {
+  let events = List.Reverse(State.Fields(final).history)
+} in Initial(seed, events).case {
+  .none! => .diverged(0)!,
+  .some start => From(start, final, from),
+}
+
+def States = [seed, final] do {
+  let events = List.Reverse(State.Fields(final).history)
+} in Initial(seed, events).case {
+  .none! => .none!,
+  .some start => do {
+    let state = start
+    let events = List.Drop(events, List.Length(State.Fields(start).history))
+    let states: List<State> = .item(start) .end!
+  } in Nat.Repeat(List.Length(events) + 1).begin.case {
+    .end! => .none!,
+    .step more => Decode(events).case {
+      .none! => if {
+        events == .end! and state == final => .some states,
+        else => .none!,
+      },
+      .some(wanted, plan, count)! => Perform(state, events, wanted, plan, count).case {
+        .none! => .none!,
+        .some next => do {
+          let state = next
+          let events = List.Drop(events, count)
+          let states = .item(next) states
+        } in more.loop,
+      },
+    },
+  },
+}
+
+def From = [initial, final, from] do {
+  let events = List.Reverse(State.Fields(final).history)
+  let known = List.Length(State.Fields(initial).history)
+} in if {
+  // The initial state must be where the history came through.
+  List.Take(events, known) != List.Reverse(State.Fields(initial).history) => .diverged(0)!,
+  else => Forward(initial, List.Drop(events, known), known, from).case {
+    .failed at => .diverged(at)!,
+    .stopped(state, rest, index)! => .running Play(state, rest, final, index),
+  },
+}

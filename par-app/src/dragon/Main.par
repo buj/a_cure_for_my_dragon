@@ -1,0 +1,162 @@
+// The game as the browser plays it: the game flow (`../par`), with automatic collecting and undo
+// layered on by session transformers.
+export module Main
+
+import {
+  @core/Bool
+  @core/Nat
+  @core/List
+  @core/Option
+  @core/String
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/Util
+  @rules/dragon/World
+  @game/dragon/Game
+  @game/dragon/Replay
+  @game/dragon/Transformers
+}
+
+export {
+  type Play = Transformers.UndoGame
+
+  // A new game: give it a seed, set it up, then play.
+  dec NewGame : [String] Game.Setup<Play>
+
+  // What a setup picks: the starting hex, then the hexes of the beehive, the lily pond and the mushroom farm.
+  type SetUpPicks = box choice {
+    .start => Types.Pos,
+    .beehive => Types.Pos,
+    .lilyPond => Types.Pos,
+    .mushroomFarm => Types.Pos,
+  }
+
+  // A random setup, from the seed (the same seed gives the same setup), each hex drawn from those the game
+  // offers.
+  dec RandomSetUp : [String] SetUpPicks
+
+  // Continues a saved game (a state from `.save`).
+  dec Load : [State] Play
+
+  // Continues a saved game that began with this seed, with all its past to undo through: it is replayed
+  // from the beginning for that. (If it doesn't replay, it has only the state it is at to go back to.)
+  // Give the game's state (from `.save`), or how it ended (the ending's `.save`, as for `LoadEnded`).
+  type Restoring = choice {
+    .game(State) => Play,
+    .ended(Transformers.Ended) => Play,
+  }
+
+  dec Restore : [String] Restoring
+
+  // Comes back to a game that ended (what the ending's `.save` gave): from the state before the action that
+  // ended it, that action is played again, so the game is at its ending, and the action can be undone. (If
+  // the action doesn't play again, the game is at the state before it.)
+  dec LoadEnded : [Transformers.Ended] Play
+
+
+  // A game already set up, with every skill and artifact: for tests and trying out the UI.
+  dec Sandbox : [String] Play
+
+  // Plays a game again from its history: give the seed it began with, then the state its history is taken
+  // from (a state from `.save`), then the event to start from; or first a state the game went through
+  // before (a state from `.save` too), to start from it instead of from the beginning.
+  type ReplayAsk = choice {
+    .state(State) => choice {
+      .from(Nat) => Replay.Replay,
+      .snapshot(State) => choice {
+        .from(Nat) => Replay.Replay,
+      },
+    },
+  }
+
+  dec ReplayGame : [String] ReplayAsk
+}
+
+def NewGame = [seed] chan player {
+  let (state) player = Game.SetUp(seed, player)
+  player <> Load(state)
+}
+
+def RandomSetUp = [seed] do {
+  let world = World.Default
+  // (Its own stream, apart from the one the game itself draws its dice from.)
+  let rng = Rng.FromSeed(String.Concat(*("random setup ", seed)))
+  let (start) rng = Draw(Rules.StartCandidates(world), rng)
+  let (beehive) rng = Draw(Rules.BuildingSites(world, .honey!), rng)
+  let (lilyPond) rng = Draw(Rules.BuildingSites(world, .waterlily!), rng)
+  let (mushroomFarm) rng = Draw(Rules.BuildingSites(world, .mushroom!), rng)
+} in box case {
+  .start => start,
+  .beehive => beehive,
+  .lilyPond => lilyPond,
+  .mushroomFarm => mushroomFarm,
+}
+
+// One of the options, drawn at random.
+dec Draw : [List<Types.Pos>, Rng.Rng] (Types.Pos) Rng.Rng
+def Draw = [options, rng] do {
+  let (i) rng = Rng.Below(rng, List.Length(options))
+} in (Util.At(options, i, (0, 0)!)) rng
+
+def Load = [state] Transformers.Undoable(state, .true!)
+
+def Restore = [seed] chan player {
+  player.case {
+    .game(state) => { player <> RestoreGame(seed, state) }
+    .ended(ended) => { player <> RestoreEnded(seed, ended) }
+  }
+}
+
+dec RestoreGame : [String, State] Play
+def RestoreGame = [seed, state] Replay.States(seed, state).case {
+  .none! => Transformers.Undoable(state, .true!),
+  .some states => List.Reverse(states).case {
+    .end! => Transformers.Undoable(state, .true!),
+    .item(first) _ => Transformers.UndoableFrom(first, state, List.Drop(states, 1), .true!),
+  },
+}
+
+def LoadEnded = [ended] LoadEndedWith(.none!, ended)
+
+dec RestoreEnded : [String, Transformers.Ended] Play
+def RestoreEnded = [seed, ended] LoadEndedWith(.some seed, ended)
+
+// A game that ended, with its past to undo through if the seed it began with is given.
+dec LoadEndedWith : [Option<String>, Transformers.Ended] Play
+def LoadEndedWith = [seed, ended] do {
+  let (state, events)! = ended
+  let (view) rest = seed.case {
+    .none! => Load(state),
+    .some seed => RestoreGame(seed, state),
+  }
+} in rest.case {
+  .turn turn => Replay.Ending(view.actions, events).case {
+    .some(wanted, plan)! => Replay.Again(turn.act, wanted, plan),
+    .none! => (view) .turn turn,
+  },
+  .won ending => (view) .won ending,
+  .deadEnd ending => (view) .deadEnd ending,
+}
+
+def Sandbox = [seed] Load(Game.SandboxState(seed))
+
+def ReplayGame = [seed] chan player {
+  player.case {
+    .state(state) => {
+      player.case {
+        .from(from) => {
+          player <> Replay.Start(seed, state, from)
+        }
+        .snapshot(snapshot) => {
+          player.case {
+            .from(from) => {
+              player <> Replay.From(snapshot, state, from)
+            }
+          }
+        }
+      }
+    }
+  }
+}

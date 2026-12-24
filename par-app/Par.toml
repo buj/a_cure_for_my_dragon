@@ -1,0 +1,6 @@
+[package]
+name = "dragon-app"
+
+[dependencies]
+game = "../par"
+rules = "../par-rules"

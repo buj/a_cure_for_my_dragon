@@ -1,0 +1,81 @@
+// What happened in a game, as data: the game's own record of it, kept in the state (so undo, saving
+// and resuming carry it along) and shown in the view. The rules write each event as they apply a
+// choice, so it says what actually happened, including what was drawn by the dice.
+export module History
+
+import {
+  @core/Bool
+  @core/Nat
+  dragon/Inventory
+  dragon/Pages
+  dragon/Types
+}
+
+export {
+  type Event = either {
+    // Setting up: the starting hex, then where the beehive, the lily pond and the mushroom farm stand.
+    .start Types.Pos,
+    .placed(Types.Resource, Types.Pos)!,
+    // Stepped onto a hex, which began the turn.
+    .moved Types.Pos,
+    .collected Types.Resource,
+    .built(Types.Pos, Types.Resource)!,
+    // A market trade: (what was paid, what was got).
+    .traded(Inventory.Inventory, Inventory.Inventory)!,
+    // The merchant: (the dialect given, the dialect got).
+    .swapped(Types.Dialect, Types.Dialect)!,
+    .translated Types.Dialect,
+    .learned Types.Skill,
+    // A recipe's dialect was revealed: (the recipe's index, the dialect).
+    .dialect(Nat, Types.Dialect)!,
+    // A recipe's ingredients were revealed: (the recipe's index, the pair, the first and the second amount).
+    .ingredients(Nat, (Types.Resource, Types.Resource)!, Nat, Nat)!,
+    // Ingredients were given to Marlon: (the recipe's index, how many of each good were taken: what the
+    // recipe still needed, up to what was offered and held).
+    .gave(Nat, Inventory.PerResource)!,
+    // The last ingredients were given: Marlon made the potion for the recipe at this index.
+    .potion Nat,
+    // The village at the position revealed this page for sale.
+    .page(Types.Pos, Pages.LostPage)!,
+    .bought(Types.Pos, Pages.LostPage)!,
+    // What a barrel in a cave held.
+    .barrel Inventory.Inventory,
+    .artifact Types.Artifact,
+    .emptyChest!,
+    // The Golden Die was offered a second roll: (the first result, whether the player rolled again). The
+    // result that counts is in the event that follows (a dialect, a page, a barrel, …).
+    .goldenDie(Drawn, Bool)!,
+    // How the game ended (the view says so once it has: it is not kept in the state, so that undoing the
+    // last move takes it away): all three potions made and home again, or a dead end.
+    .won!,
+    .deadEnd!,
+    // Came out of a cave: (the cave, where the player stepped out). The visit took four turns.
+    .leftCave(Types.Pos, Types.Pos)!,
+    // Used a portal: (the portal, where the player came out).
+    .portal(Types.Pos, Types.Pos)!,
+    // The player asked for an interaction that had nothing to offer, and why. Never written by the rules: a
+    // session transformer (Tidy) adds it to the history in the view, so it is not kept in the state.
+    .nothingToDo Idle,
+  }
+
+  // Why an interaction had nothing to offer.
+  type Idle = either {
+    // The market: no trade would gain anything (all that is gained would be thrown away, there is no room).
+    .market!,
+    // Marlon: no recipe to pay for a dialect or for ingredients, and no ingredient to give.
+    .marlon!,
+  }
+
+  // A result of the dice, as the Golden Die offered it for a second roll.
+  type Drawn = either {
+    .dialect Types.Dialect,
+    .pair (Types.Resource, Types.Resource)!,
+    .amount Nat,
+    .page Pages.LostPage,
+    .barrel Inventory.Inventory,
+    .artifact Types.Artifact,
+  }
+
+  // An event with the turn it happened in (a move is in the turn it begins).
+  type Entry = (Nat, Event)!
+}
