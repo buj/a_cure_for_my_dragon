@@ -119,8 +119,10 @@ export function SkillsWidget(props: { skills: Skill[]; config: GameConfig }) {
   return (
     <div className="skills window">
       <h4 data-tip={skillsRule(config)}>Skills</h4>
+      {/* A skill no sage teaches is not in the game, so it isn't listed. */}
       {Object.values(Skill).map((s) => {
         const sages: SageId[] = teachers(config, s);
+        if (sages.length === 0) return null;
         return (
           <div key={s} data-tip={skillRule(config, s)}>
             <span className={["skill"].concat(props.skills.includes(s) ? ["learned"] : []).join(" ")}>
@@ -133,8 +135,6 @@ export function SkillsWidget(props: { skills: Skill[]; config: GameConfig }) {
                 <img src={sageImage(id)} style={{ height: "1.5em" }} alt={sageImage(id)} />
               </React.Fragment>
             ))}
-            {/* No sage teaches it: it is not in this game. */}
-            {sages.length === 0 && <span aria-label="not in this game"> ☒</span>}
           </div>
         );
       })}
