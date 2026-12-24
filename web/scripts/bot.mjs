@@ -1,11 +1,13 @@
 // Plays whole games with the bot, in Node, and says how each ended. Needs `npm run engine` first.
-//   npm run bot -- [first seed] [one after the last]      (0 to 40 if not given; one process per core)
+//   npm run bot -- [first seed] [one after the last] [random]      (0 to 40 if not given; one process per core)
+// The bot sets up the games itself, or with "random" they have a random start, as in the app.
 import { fork } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
 const [first, end] = [Number(process.argv[2] ?? 0), Number(process.argv[3] ?? 40)];
+const random = process.argv[4] === "random";
 
 if (process.send) {
   const vite = await createServer({
@@ -14,13 +16,14 @@ if (process.send) {
     appType: "custom",
     logLevel: "error",
   });
-  const { botSetUp, loadEngineSync, playOut } = await vite.ssrLoadModule("/src/bot/games.ts");
+  const { botSetUp, loadEngineSync, playOut, randomStart } = await vite.ssrLoadModule("/src/bot/games.ts");
   const { Bot } = await vite.ssrLoadModule("/src/bot/bot.ts");
   const { program, planner } = loadEngineSync();
   process.on("message", async (seed) => {
     const bot = new Bot(planner);
     const started = performance.now();
-    const ended = await playOut(bot, await botSetUp(program, bot, String(seed)));
+    const game = await (random ? randomStart(program, String(seed)) : botSetUp(program, bot, String(seed)));
+    const ended = await playOut(bot, game);
     process.send({ seed, ...ended, ms: performance.now() - started });
   });
   process.send("ready");
@@ -28,7 +31,7 @@ if (process.send) {
   let next = first;
   const results = [];
   const workers = Array.from({ length: Math.min(availableParallelism(), end - first) }, () => {
-    const worker = fork(fileURLToPath(import.meta.url));
+    const worker = fork(fileURLToPath(import.meta.url), process.argv.slice(2));
     worker.on("message", (m) => {
       if (m !== "ready") {
         results.push(m);

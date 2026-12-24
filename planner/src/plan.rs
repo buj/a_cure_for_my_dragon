@@ -26,7 +26,7 @@ pub struct Effort {
 
 impl Default for Effort {
     fn default() -> Self {
-        Effort { futures: 8, candidates: 5, width: 32, horizon: 14 }
+        Effort { futures: 8, candidates: 5, width: 64, horizon: 14 }
     }
 }
 
@@ -97,14 +97,23 @@ impl<'a> Thinker<'a> {
         let mut votes: Vec<_> = votes.into_iter().collect();
         votes.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
         votes.truncate(self.effort.candidates);
-        if votes.len() > 1 {
-            // Each in every future.
-            votes.sort_by_cached_key(|(decision, _)| {
-                let total: f32 = self.futures.iter().map(|dice| self.value(decision, dice)).sum();
-                (total * 1000.0) as i64
-            });
+        // Each in every future; but for the second half of the futures, only the better half of them.
+        let mut scored: Vec<(f32, Decision, Goal)> = votes.into_iter().map(|(d, (_, goal))| (0.0, d, goal)).collect();
+        let (first, second) = self.futures.split_at(self.futures.len().div_ceil(2));
+        self.compare(&mut scored, first);
+        scored.truncate(scored.len().div_ceil(2).max(2));
+        self.compare(&mut scored, second);
+        scored.into_iter().next().map(|(_, decision, goal)| (decision, goal)).or_else(|| self.any_move())
+    }
+
+    /// Adds what each decision is worth in `futures`, and puts the best first.
+    fn compare(&self, scored: &mut [(f32, Decision, Goal)], futures: &[Dice]) {
+        if scored.len() > 1 {
+            for (total, decision, _) in scored.iter_mut() {
+                *total += futures.iter().map(|dice| self.value(decision, dice)).sum::<f32>();
+            }
+            scored.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
-        votes.into_iter().next().map(|(decision, (_, goal))| (decision, goal)).or_else(|| self.any_move())
     }
 
     /// When every future looks lost: any move there is, or a cave.

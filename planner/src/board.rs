@@ -32,6 +32,12 @@ pub struct Board {
     pub markets: Vec<HexId>,
     pub portals: Vec<HexId>,
     distance: Vec<u8>,
+    /// The plain hexes next to each hex, as bits.
+    pub near_plain: Vec<[u64; 4]>,
+    /// The sites for each good.
+    pub sites_for: [Vec<HexId>; 3],
+    /// The sites next to each hex.
+    pub near_sites: Vec<Vec<HexId>>,
 }
 
 impl Board {
@@ -41,7 +47,7 @@ impl Board {
         }
         let (pos, kind): (Vec<_>, Vec<_>) = hexes.into_iter().unzip();
         let find = |p: (i32, i32)| pos.iter().position(|q| *q == p).map(|i| i as HexId);
-        let near = pos
+        let near: Vec<Vec<HexId>> = pos
             .iter()
             .map(|&(x, y)| {
                 [(0, 1), (-1, 0), (-1, -1), (0, -1), (1, 0), (1, 1)]
@@ -55,9 +61,32 @@ impl Board {
             .iter()
             .flat_map(|a| pos.iter().map(move |b| hex_distance(*a, *b)))
             .collect();
+        let near_plain = near
+            .iter()
+            .map(|near| {
+                let mut bits = [0u64; 4];
+                for &h in near.iter().filter(|&&h| kind[h as usize] == Kind::Plain) {
+                    bits[h as usize >> 6] |= 1 << (h & 63);
+                }
+                bits
+            })
+            .collect();
+        let near_sites = near
+            .iter()
+            .map(|near| near.iter().copied().filter(|&h| matches!(kind[h as usize], Kind::Site { .. })).collect())
+            .collect();
+        let sites_for = std::array::from_fn(|good| {
+            (0..kind.len() as HexId)
+                .filter(|&h| matches!(kind[h as usize], Kind::Site { good: g, .. } if g as usize == good))
+                .collect()
+        });
+        let marlon = *all(Kind::Marlon).first().ok_or("there is no Marlon on the board")?;
         Ok(Board {
+            sites_for,
+            near_plain,
+            near_sites,
             home: find(home).ok_or("home is not on the board")?,
-            marlon: *all(Kind::Marlon).first().ok_or("there is no Marlon on the board")?,
+            marlon,
             markets: all(Kind::Market),
             portals: all(Kind::Portal),
             near,

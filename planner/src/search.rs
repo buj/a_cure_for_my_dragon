@@ -82,18 +82,31 @@ impl Search<'_> {
             if start + now as u16 >= until {
                 return self.look(turns.drain(now..).flatten().collect()).unwrap_or(lost);
             }
-            let mut layer = std::mem::take(&mut turns[now]);
-            layer.sort_by(|a, b| a.value.total_cmp(&b.value));
+            let layer = std::mem::take(&mut turns[now]);
+            // (Sorting the places, some at a time, is quicker than sorting all the states.)
+            let mut order: Vec<(f32, u32)> = layer.iter().enumerate().map(|(i, s)| (s.value, i as u32)).collect();
+            let by_value = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+            let mut sorted = 0;
             if let Some(won) = layer.iter().find(|s| s.node.state.won(board)) {
                 return Outcome { value: won.node.state.turn as f32, origin: won.node.trail };
             }
             let mut seen: HashSet<u64, BuildHasherDefault<Fnv>> = HashSet::default();
             let mut at_hex = [0u16; 256];
             let mut kept = 0;
-            for Scored { node, .. } in layer {
+            for place in 0..order.len() {
                 if kept == width {
                     break;
                 }
+                if place == sorted {
+                    let rest = &mut order[sorted..];
+                    let some = rest.len().min(8 * width);
+                    if some < rest.len() {
+                        rest.select_nth_unstable_by(some, by_value);
+                    }
+                    rest[..some].sort_unstable_by(by_value);
+                    sorted += some;
+                }
+                let node = &layer[order[place].1 as usize].node;
                 // Not all from the same hex.
                 let here = &mut at_hex[node.state.pos as usize];
                 if *here as usize >= 4.max(width / 12) || !seen.insert(fingerprint(&node.state)) {
@@ -160,6 +173,32 @@ impl Search<'_> {
     /// not end on them, so the board can close in, and part of it can be cut off from Marlon or home.
     fn danger(&self, state: &State) -> f32 {
         let board = self.board;
+        let (seen, count) = self.reach(state);
+        let home = |seen: &[bool; 256], at: HexId| {
+            (0..board.len() as HexId)
+                .any(|h| (h == at || seen[h as usize]) && board.distance(h, board.home) <= state.speed())
+        };
+        let mut turns = (8.0 - count as f32).max(0.0) * 1.5;
+        if state.all_finished() {
+            return if home(&seen, state.pos) { turns } else { turns + 60.0 };
+        }
+        // There must be a way to Marlon, and home from there.
+        let way = board.near[board.marlon as usize].iter().any(|&m| {
+            seen[m as usize] && {
+                let mut there = state.clone();
+                there.pos = m;
+                there.mark(m);
+                home(&self.reach(&there).0, m)
+            }
+        });
+        if !way {
+            turns += 60.0;
+        }
+        turns
+    }
+
+    /// The hexes that can be reached from where a state is, by any number of moves; and how many.
+    fn reach(&self, state: &State) -> ([bool; 256], usize) {
         let mut seen = [false; 256];
         let mut queue = vec![state.pos];
         seen[state.pos as usize] = true;
@@ -167,22 +206,13 @@ impl Search<'_> {
         while at < queue.len() {
             let from = queue[at];
             at += 1;
-            state.moves_from(board, from, state.speed(), |h| {
+            state.moves_from(self.board, from, state.speed(), |h| {
                 if !std::mem::replace(&mut seen[h as usize], true) {
                     queue.push(h);
                 }
             });
         }
-        let next_to = |h: HexId| h == state.pos || board.near[h as usize].iter().any(|&n| seen[n as usize]);
-        let steps_home = |from: &HexId| board.distance(*from, board.home) <= state.speed();
-        let mut turns = (8.0 - queue.len() as f32).max(0.0) * 1.5;
-        if !state.recipes.iter().all(|r| *r == Recipe::Finished) && !next_to(board.marlon) {
-            turns += 60.0;
-        }
-        if !queue.iter().any(steps_home) {
-            turns += 60.0;
-        }
-        turns
+        (seen, queue.len())
     }
 }
 

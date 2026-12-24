@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import type { Position } from "../engine/model";
 import { loadProgramSync, type ParProgram } from "../engine/par";
-import { newGame, openPick, readView, step, type Game, type Pick, type SetupView } from "../engine/protocol";
+import { newGame, openPick, randomSetUp, readView, step, type Game, type Pick, type SetupView } from "../engine/protocol";
 import { Bot } from "./bot";
 import { loadPlannerSync, type Planner } from "./planner";
 
@@ -16,12 +16,22 @@ export function loadEngineSync(): { program: ParProgram; planner: Planner } {
 }
 
 // A new game, set up by the bot (from the start it is given, if any).
-export async function botSetUp(program: ParProgram, bot: Bot, seed: string, start?: Position): Promise<Game> {
+export function botSetUp(program: ParProgram, bot: Bot, seed: string, start?: Position): Promise<Game> {
+  return setUp(program, seed, (options, picked) => (start !== undefined && picked.length === 0 ? start : bot.setUp(options, picked)));
+}
+
+// A new game with a random start, as the app's "random start" makes it.
+export async function randomStart(program: ParProgram, seed: string): Promise<Game> {
+  const { start, beehive, lilyPond, mushroomFarm } = await randomSetUp(program, seed);
+  return setUp(program, seed, (_, picked) => [start, beehive, lilyPond, mushroomFarm][picked.length]!);
+}
+
+async function setUp(program: ParProgram, seed: string, choose: (options: Position[], picked: Position[]) => Position): Promise<Game> {
   let pick: Pick<Position, unknown> = (await newGame(program, seed)).setup;
   const picked: Position[] = [];
   for (;;) {
     const open = await openPick(pick);
-    const [p, rest] = await open.take(start !== undefined && picked.length === 0 ? start : bot.setUp(open.options, picked));
+    const [p, rest] = await open.take(choose(open.options, picked));
     picked.push(p);
     if (picked.length === 4) return rest as Game;
     pick = (rest as { receive(): [SetupView, Pick<Position, unknown>] }).receive()[1];

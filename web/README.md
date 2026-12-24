@@ -82,9 +82,10 @@ This runs, in Node:
 
 A mismatch between the mirror and the Par types would crash the game, so this catches one.
 
-How well the bot plays (whole games, one process per core; about a minute for 20 on four cores):
+How well the bot plays (whole games, one process per core; about two to three minutes for 20 on four cores):
 ```bash
-npm run bot -- 0 40
+npm run bot -- 0 40            # the bot sets up the games
+npm run bot -- 0 40 random     # random starts, as in the app
 ```
 
 End to end, against a production build:

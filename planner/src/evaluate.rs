@@ -1,7 +1,7 @@
 //! How good a state looks: the turn the game is likely to be won on. It uses only what the player can see
 //! (never the imagined dice), so what is unknown counts as average.
 
-use crate::board::Board;
+use crate::board::{Board, Kind};
 use crate::state::{
     BACKPACK, DIALECT_PRICE, HEFTY_POCKETS, NEGOTIATION, PAGES, Recipe, SPELUNKING, SWIFT_BOOTS, State, WOODLAND_EXPLORER,
 };
@@ -46,17 +46,24 @@ enum W {
     /// The same for the markets.
     MarketShort,
     MarketLow,
+    /// The same for where a good can be had: for the loads the recipes still take, and to be safe.
+    SourceShort,
+    SourceLow,
+    /// How much of a source a hex is that has no building yet.
+    Unbuilt,
+    /// How many free hexes next to Marlon there should be on top of the visits still expected.
+    MarlonSpare,
 }
 
 impl Weights {
-    pub const COUNT: usize = 21;
+    pub const COUNT: usize = 25;
 }
 
 impl Default for Weights {
     fn default() -> Self {
         Weights([
             3.091, 0.42, 1.5, 0.6, 1.118, 1.166, 1.343, 0.93, 1.0, 0.831, 0.92, 0.717, 0.25, 0.461, 0.764, 0.0112,
-            0.223, 8.89, 0.229, 1.355, 0.21,
+            0.223, 8.89, 0.8, 1.355, 0.21, 6.0, 0.4, 0.4, 2.0,
         ])
     }
 }
@@ -79,7 +86,7 @@ impl Weights {
         // What's left: rubies to spend, pages to find, goods to bring.
         let (mut rubies, mut missing, mut used, mut stages) = (0.0, 0.0, 0.0, 0.0);
         let (mut known_goods, mut unknown_goods) = ([0.0f32; 3], 0.0);
-        let (mut unknown_dialects, mut unlearnt) = (false, false);
+        let (mut unknown_dialects, mut unlearnt) = (false, 0);
         let open = state.open_dialects.count_ones().max(1) as f32;
         for (r, recipe) in state.recipes.iter().enumerate() {
             let pages = PAGES[r];
@@ -89,7 +96,7 @@ impl Weights {
                 missing += pages as f32 - found;
                 used += found;
                 unknown_goods += 5.0;
-                unlearnt = true;
+                unlearnt += 1;
             };
             match *recipe {
                 Recipe::Unknown => {
@@ -163,17 +170,45 @@ impl Weights {
         turns *= 1.0 - w[W::Building] * (state.built.count_ones() as f32 - 3.0).min(4.0);
 
         // Each visit uses up a free hex next to what it visits.
-        let free = |h: u8| board.near[h as usize].iter().filter(|&&n| state.free(board, n)).count() as f32;
+        let free = |h: u8| state.free_next_to(board, h) as f32;
         let marlon = free(board.marlon);
-        // (A visit brings no more of a good than fits.)
+        // A visit brings no more of a good than fits. (The first one of a recipe can be when its
+        // ingredients are learnt; how many more it takes isn't known before, but likely.)
         let most = known_goods.iter().copied().fold(0.0, f32::max);
-        let bringing = (most / capacity).ceil();
-        let visits = unknown_dialects as u8 as f32 + unlearnt as u8 as f32 + bringing.max(1.0);
-        turns += w[W::MarlonShort] * (visits - marlon).max(0.0) + w[W::MarlonLow] * (4.0 - marlon).max(0.0);
+        let loads = if unlearnt == 0 {
+            (most / capacity).ceil()
+        } else {
+            ((most + 2.0 * unlearnt as f32).max([0.0, 3.2, 5.5, 6.3][unlearnt]) / capacity + 0.4).max(1.0)
+        };
+        let visits = unknown_dialects as u8 as f32 + loads;
+        turns += w[W::MarlonShort] * (visits - marlon).max(0.0) + w[W::MarlonLow] * (visits + w[W::MarlonSpare] - marlon).max(0.0);
         let markets: f32 = board.markets.iter().map(|&m| free(m)).sum();
         turns += w[W::MarketShort] * (to_earn / capacity + 0.5 - markets).max(0.0);
         if to_earn > 0.0 {
             turns += w[W::MarketLow] * (5.0 - markets).max(0.0);
+        }
+
+        // So does each load of a good.
+        for (good, known) in known_goods.iter().enumerate() {
+            // (An unknown recipe takes a good with two chances in three, about 2.5 of it.)
+            let loads = ((known - state.goods[good] as f32).max(0.0) / capacity).ceil() + unknown_goods / 15.0;
+            if loads == 0.0 {
+                continue;
+            }
+            let mut sources = markets;
+            for &h in &board.sites_for[good] {
+                if sources >= loads + 3.0 {
+                    break;
+                }
+                if let Kind::Site { site, .. } = board.kind[h as usize] {
+                    if state.has_building(site) {
+                        sources += free(h);
+                    } else if !state.was_at(h) {
+                        sources += w[W::Unbuilt] * free(h).min(2.0);
+                    }
+                }
+            }
+            turns += w[W::SourceShort] * (loads - sources).max(0.0) + w[W::SourceLow] * (3.0 + loads - sources).max(0.0);
         }
 
         // The way to Marlon matters most near the end.

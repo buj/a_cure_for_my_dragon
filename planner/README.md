@@ -3,9 +3,9 @@
 The bot's strategy, in Rust. The bot itself is `../web/src/bot/`: a player of the game's protocol, like the
 UI, that asks the planner what to do.
 
-It lives outside the Par game because it works by trying things out: a decision looks at about 240,000
-positions, in about 45 ms (native, on one core). In the compiled Par game, the rules alone take about 1 ms for a
-move, so the same decision would take about 5 minutes. So the planner has its own copy of the rules. The game is
+It lives outside the Par game because it works by trying things out: a decision looks at about 450,000
+positions, in about 110 ms (native, on one core). In the compiled Par game, the rules alone take about 1 ms for a
+move, so the same decision would take about 8 minutes. So the planner has its own copy of the rules. The game is
 still the judge: the bot can only choose what the game offers, and what comes of it is what the game says.
 
 ## The two copies of the rules
@@ -45,22 +45,24 @@ until the other follows. What the planner leaves unread on purpose is listed the
 
 In the real game (`npm run bot` in `../web`), with the seeds as names:
 
-| Seeds | Won | By turn 80 | By turn 70 | Average turn |
+| Games | Won | By turn 80 | By turn 70 | Average turn |
 |---|---|---|---|---|
-| 0 to 39 | 40 of 40 | 40 | 33 | 65.0 |
-| 40 to 79 (never tried while working on it) | 40 of 40 | 40 | 36 | 64.6 |
+| its own setup, 0 to 39 | 40 of 40 | 40 | 36 | 63.9 |
+| its own setup, 40 to 79 | 40 of 40 | 40 | 37 | 63.0 |
+| random start, 100 to 159 (never tried while working on it) | 60 of 60 | 60 | 57 | 64.9 |
 
-(The bot before this one, written in Par, won 8 of seeds 0 to 39, on turn 115 on average.)
+(The first bot, written in Par, won 8 of its own seeds 0 to 39, on turn 115 on average.)
 
-It can still lose: in simulated games, about one in a hundred. The lost games looked at ran out of free hexes
-next to Marlon before the last ingredients were brought.
+It can still lose. The lost games looked at, all simulated and with earlier versions, had run out of free hexes next
+to Marlon, or next to where a good could be had, before the last ingredients were brought. `src/evaluate.rs` counts
+both.
 
 ## Trying out changes
 
 ```bash
 cargo test --release
 ```
-`src/bin/sim.rs` plays quick simulated games with the planner's own copy of the rules, about one a second on
+`src/bin/sim.rs` plays quick simulated games with the planner's own copy of the rules, about one every three seconds on
 four cores. It needs the view of a new game as JSON (what `plannerView` in `../web/src/bot/planner.ts` gives):
 ```bash
 cargo run --release --bin sim -- view.json 0 100

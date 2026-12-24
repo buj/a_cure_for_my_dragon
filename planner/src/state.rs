@@ -137,6 +137,16 @@ impl State {
         !self.was_at(h) && self.passable(board, h) && (h != board.home || self.all_finished())
     }
 
+    /// How many hexes next to `h` a move can end on.
+    pub fn free_next_to(&self, board: &Board, h: HexId) -> u32 {
+        let plain: u32 = board.near_plain[h as usize].iter().zip(&self.visited).map(|(n, v)| (n & !v).count_ones()).sum();
+        let home = board.near_plain[h as usize][board.home as usize >> 6] >> (board.home & 63) & 1 == 1
+            && !self.was_at(board.home)
+            && !self.all_finished();
+        let sites = board.near_sites[h as usize].iter().filter(|&&n| self.free(board, n)).count();
+        plain - home as u32 + sites as u32
+    }
+
     /// Calls `visit` with each hex a move of at most `steps` steps from `from` can end on.
     pub fn moves_from(&self, board: &Board, from: HexId, steps: u8, mut visit: impl FnMut(HexId)) {
         let mut seen = [0u64; 4];
@@ -178,7 +188,7 @@ impl State {
 
     /// Fills up on what the buildings next to the player make: it is free.
     pub fn collect(&mut self, board: &Board) {
-        for &h in &board.near[self.pos as usize] {
+        for &h in &board.near_sites[self.pos as usize] {
             if let Kind::Site { good, site } = board.kind[h as usize]
                 && self.has_building(site)
             {
