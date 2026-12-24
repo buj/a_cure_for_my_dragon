@@ -264,7 +264,8 @@ impl<'a> Thinker<'a> {
             }
             Roll::Artifact { cave, .. } => {
                 let mut state = state.clone();
-                if let Some(first) = dice.chest.iter().find(|&&a| !state.found(a)) {
+                let allowed = self.game.board.artifacts;
+                if let Some(first) = dice.chest.iter().find(|&&a| a & allowed != 0 && !state.found(a)) {
                     state.artifacts |= first;
                 }
                 let nodes = self.exits(state, cave);

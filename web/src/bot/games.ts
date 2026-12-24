@@ -1,6 +1,6 @@
 // Whole games played by the bot, without a browser (scripts/bot.mjs runs them).
 import { readFileSync } from "node:fs";
-import type { Position } from "../engine/model";
+import { DEFAULT_CONFIG, type GameConfig, type Position } from "../engine/model";
 import { loadProgramSync, type ParProgram } from "../engine/par";
 import { newGame, openPick, randomSetUp, readView, step, type Game, type Pick, type SetupView } from "../engine/protocol";
 import { Bot } from "./bot";
@@ -16,8 +16,8 @@ export function loadEngineSync(): { program: ParProgram; planner: Planner } {
 }
 
 // A new game, set up by the bot (from the start it is given, if any).
-export function botSetUp(program: ParProgram, bot: Bot, seed: string, start?: Position): Promise<Game> {
-  return setUp(program, seed, (options, picked) => (start !== undefined && picked.length === 0 ? start : bot.setUp(options, picked)));
+export function botSetUp(program: ParProgram, bot: Bot, seed: string, start?: Position, config: GameConfig = DEFAULT_CONFIG): Promise<Game> {
+  return setUp(program, seed, (options, picked) => (start !== undefined && picked.length === 0 ? start : bot.setUp(options, picked)), config);
 }
 
 // A new game with a random start, as the app's "random start" makes it.
@@ -26,8 +26,13 @@ export async function randomStart(program: ParProgram, seed: string): Promise<Ga
   return setUp(program, seed, (_, picked) => [start, beehive, lilyPond, mushroomFarm][picked.length]!);
 }
 
-async function setUp(program: ParProgram, seed: string, choose: (options: Position[], picked: Position[]) => Position): Promise<Game> {
-  let pick: Pick<Position, unknown> = (await newGame(program, seed)).setup;
+async function setUp(
+  program: ParProgram,
+  seed: string,
+  choose: (options: Position[], picked: Position[]) => Position,
+  config: GameConfig = DEFAULT_CONFIG
+): Promise<Game> {
+  let pick: Pick<Position, unknown> = (await newGame(program, seed, config)).setup;
   const picked: Position[] = [];
   for (;;) {
     const open = await openPick(pick);

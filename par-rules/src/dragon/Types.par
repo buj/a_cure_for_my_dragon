@@ -26,6 +26,11 @@ export {
 
   type SageId = either { .withChimney!, .sharpRoof!, .smoothRoof! }
 
+  // What a game is set up with, besides where things stand: the skills the sage with the chimney, the one
+  // with the sharp roof and the one with the smooth roof teach, then the artifacts that can be found in the
+  // caves. A skill may be taught by several sages, or by none (then it can't be learned in this game).
+  type Config = (List<Skill>, List<Skill>, List<Skill>, List<Artifact>)!
+
   // A hex on the board, `(x, y)!`. `x` may be negative: the map extends to the left of column 0.
   type Pos = (Int, Int)!
 
@@ -33,8 +38,11 @@ export {
   dec Dialects : List<Dialect>
   dec Artifacts : List<Artifact>
 
-  // The two skills each sage can teach.
-  dec SageSkills : [SageId] List<Skill>
+  // The setup of the printed game: two skills per sage, and all three artifacts.
+  dec DefaultConfig : Config
+  // The skills a sage teaches, and the artifacts that can be found, in a game set up so.
+  dec Teaches : [Config, SageId] List<Skill>
+  dec Findable : [Config] List<Artifact>
 
   // The six neighbours of a hex, in a fixed order.
   dec Adjacent : [Pos] List<Pos>
@@ -47,11 +55,20 @@ def Dialects = *(.dragonfly!, .mouse!, .fish!, .bird!)
 
 def Artifacts = *(.goldenDie!, .leatherBackpack!, .portalStone!)
 
-def SageSkills = [sage] sage.case {
-  .withChimney! => *(.heftyPockets!, .negotiation!),
-  .smoothRoof! => *(.woodlandExplorer!, .swiftBoots!),
-  .sharpRoof! => *(.mountaineering!, .spelunking!),
+def DefaultConfig = (
+  *(.heftyPockets!, .negotiation!),
+  *(.mountaineering!, .spelunking!),
+  *(.woodlandExplorer!, .swiftBoots!),
+  Artifacts,
+)!
+
+def Teaches = [(chimney, sharp, smooth, _)!, sage] sage.case {
+  .withChimney! => chimney,
+  .sharpRoof! => sharp,
+  .smoothRoof! => smooth,
 }
+
+def Findable = [(_, _, _, artifacts)!] artifacts
 
 def Adjacent = [(x, y)!] *(
   (x, y + 1)!,

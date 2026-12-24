@@ -109,7 +109,9 @@ fn roll(now: &mut Game, dice: &mut Dice, op: Op, weights: &Weights, effort: Effo
             };
             open(now, true);
             if Thinker::new(now, weights, effort, seed + 501).left(at) {
-                let left: Vec<u8> = dice.chest.iter().copied().filter(|&a| !now.state.found(a)).collect();
+                let allowed = now.board.artifacts;
+                let left: Vec<u8> =
+                    dice.chest.iter().copied().filter(|&a| a & allowed != 0 && !now.state.found(a)).collect();
                 if let Some(&first) = left.first() {
                     let reroll = left.len() > 1 && again(now, Roll::Artifact { cave: at, artifact: first });
                     now.state.artifacts |= if reroll { left[random.below(left.len())] } else { first };

@@ -210,13 +210,13 @@ def TestSaveAWin: [Test] ! = [test] do {
       let (view) rest = Transformers.Undoable(state, .true!)
       rest.case {
         .turn turn => {
-          Replay.Ending(view.actions, events).case {
+          Replay.Ending(view.config, view.actions, events).case {
             .none! => {
               test.check("the winning move is found again", .false!)
               let ! = turn.quit
             }
             .some(wanted, plan)! => {
-              let (view) rest = Replay.Again(turn.act, wanted, plan)
+              let (view) rest = Replay.Again(view.config, turn.act, wanted, plan)
               rest.case {
                 .won ending => {
                   test.check("won again, at home", view.pos == (-5, 0)!)

@@ -10,6 +10,7 @@ import {
   Cell,
   Character,
   Dialect,
+  GameConfig,
   GameView,
   Inventory,
   InventoryOpt,
@@ -142,6 +143,23 @@ export const skill = enumOf(Skill, "Skill");
 export const artifact = enumOf(Artifact, "Artifact");
 export const sageId = enumOf(SageId, "SageId");
 export const terrain = enumOf(WorldTerrainType, "Terrain");
+
+// (chimney, sharp roof, smooth roof, treasures)!
+export function config(raw: Raw): GameConfig {
+  const [chimney, sharp, smooth, treasures] = parts(raw, 4);
+  const skills = list(skill);
+  return {
+    skills: { WithChimney: skills(chimney), SharpRoof: skills(sharp), SmoothRoof: skills(smooth) },
+    treasures: list(artifact)(treasures),
+  };
+}
+
+export function encodeConfig({ skills, treasures }: GameConfig): Raw {
+  // An enum's value is the Par tag with a capital; a list is a chain of items; a tuple, of pairs.
+  const tag = (name: string): Raw => ({ tag: name.charAt(0).toLowerCase() + name.slice(1), value: null });
+  const list = (names: string[]): Raw => names.reduceRight<Raw>((rest, name) => ({ tag: "item", value: [tag(name), rest] }), { tag: "end", value: null });
+  return [list(skills.WithChimney), [list(skills.SharpRoof), [list(skills.SmoothRoof), [list(treasures), null]]]];
+}
 
 export function pos(raw: Raw): Position {
   const [x, y] = parts(raw, 2);
@@ -518,6 +536,7 @@ export type Advice = { action: Action; target: Position; reason: Reason };
 export function gameView(f: {
   turn: number;
   pos: Position;
+  config: GameConfig;
   world: World;
   character: CharacterParts;
   capacity: number;
@@ -531,6 +550,7 @@ export function gameView(f: {
   const view: GameView = {
     turn: f.turn,
     pos: f.pos,
+    config: f.config,
     world: f.world,
     character: { ...f.character, capacity: f.capacity },
     recipes: f.recipes,

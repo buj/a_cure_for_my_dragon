@@ -11,13 +11,14 @@ pub const MOUNTAINEERING: u8 = 32;
 /// The skills, in the order of their bits, as the web app names them.
 pub const SKILLS: [&str; 6] =
     ["HeftyPockets", "Negotiation", "WoodlandExplorer", "SwiftBoots", "Spelunking", "Mountaineering"];
-/// What each sage teaches.
-pub const SAGE_SKILLS: [[u8; 2]; 3] =
-    [[HEFTY_POCKETS, NEGOTIATION], [MOUNTAINEERING, SPELUNKING], [WOODLAND_EXPLORER, SWIFT_BOOTS]];
+/// What each sage teaches in the printed game (a game's own setup is in its `Board`).
+pub const SAGE_SKILLS: [u8; 3] =
+    [HEFTY_POCKETS | NEGOTIATION, MOUNTAINEERING | SPELUNKING, WOODLAND_EXPLORER | SWIFT_BOOTS];
 
 pub const BACKPACK: u8 = 1;
 pub const PORTAL_STONE: u8 = 2;
 pub const GOLDEN_DIE: u8 = 4;
+pub const ALL_ARTIFACTS: u8 = BACKPACK | PORTAL_STONE | GOLDEN_DIE;
 /// The artifacts, in the order of their bits, as the web app names them.
 pub const ARTIFACTS: [&str; 3] = ["LeatherBackpack", "PortalStone", "GoldenDie"];
 

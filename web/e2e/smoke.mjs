@@ -55,8 +55,9 @@ await page.goto(url);
 await expandLog(page);
 await page.getByText("☰ Game").waitFor();
 await openMenu();
-await page.getByRole("button", { name: "Start game" }).and(page.locator(":enabled")).waitFor({ timeout: 30000 });
+await page.getByRole("button", { name: /New game/ }).and(page.locator(":enabled")).waitFor({ timeout: 30000 });
 console.log(`loaded in ${Date.now() - t0} ms`);
+await page.getByRole("button", { name: /New game/ }).click();
 await page.fill("#seedInput", "e2e");
 await page.getByRole("button", { name: "Start game" }).click();
 
@@ -73,7 +74,7 @@ await expectText("Turn 0");
 await press(-4, 1);
 await expectText("Turn 1");
 await page.getByTestId("status").getByText('turn 1 · seed "e2e"', { exact: true }).waitFor();
-if (await page.getByTestId("menu").isVisible()) throw new Error("starting a game should close the menu");
+if (await page.getByTestId("newGame").isVisible()) throw new Error("starting a game should close the new game window");
 
 // Next to the lily pond: automatic collecting fills up on water lilies.
 await page.locator(".inventory").getByText("🌺: ☐☐").waitFor();
@@ -107,9 +108,8 @@ await expandLog(page);
 await page.getByTestId("status").getByText('turn 2 · seed "e2e"', { exact: true }).waitFor({ timeout: 30000 });
 await expectText("Turn 2");
 await expectText("❓ Choose your starting point (one of the banners). ➜ (-5, 0)");
-if ((await page.locator("#seedInput").inputValue()) !== "e2e") throw new Error("the seed box should show the game's seed");
 if ((await logText()).split("— Turn 2 —").length !== 2) throw new Error("a reload shouldn't mark the turn again");
-console.log("undo and reload (with the seed in the seed box): ok");
+console.log("undo and reload: ok");
 
 const log = await page.getByTestId("prompt-panel").innerText();
 console.log(log.split("\n").filter(Boolean).slice(-4).join("\n"));

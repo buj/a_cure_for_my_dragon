@@ -99,7 +99,7 @@ function eventLines(e: HistoryEvent): string[] {
     case "artifact":
       return [`🎲 The chest held the ${artifactStr(e.artifact)}.`];
     case "emptyChest":
-      return ["The chest is empty: you have every artifact already."];
+      return ["The chest is empty: there is nothing left to find in it."];
     case "nothingToDo":
       return [
         e.why === "market"

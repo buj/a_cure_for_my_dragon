@@ -39,8 +39,13 @@ browser, through the wasm host (`../host`).
     changed) says so, and the game carries on from where it was;
   - the bot: 💡 Hint shows what it would do (on the board and in the
     log), 🤖 plays one action for you, "let the bot play" lets it play on its own. In the setup, 🤖 picks the next
-    hex (the starting hex, then the three buildings) and "let the bot play" goes on to set up and play. What it plays can be undone like anything else. With "random start" ticked, a new game's setup (the
-    start and the three buildings) is drawn from the seed instead of being played (`Main.RandomSetUp`).
+    hex (the starting hex, then the three buildings) and "let the bot play" goes on to set up and play. What it plays can be undone like anything else. 
+  - "New game…" in the game menu opens the new game window (`NewGameDialog.tsx`): the seed; "random start",
+    with which the start and the three buildings are drawn from the seed instead of being picked
+    (`Main.RandomSetUp`); which skills each sage teaches (any of them, by several sages or by none) and which
+    treasures can be found (`Types.Config`, part of the game's state from then on); the default setup; and
+    saving and loading the setup as JSON (`setupFile.ts`). The skill lists, tooltips, the bot and the crosses
+    on treasures that aren't in the game follow the setup of the game on the board.
 
 There is no game logic in TypeScript: legal moves, trades, rolls and so on all come from the Par game. (The
 planner has its own copy of the rules, to think ahead with; what it decides is played in the Par game.)

@@ -2,7 +2,7 @@
 // now answering the game's current prompt.
 import React from "react";
 import type { Action } from "../engine/data";
-import { Artifact, Position, WorldObjectType, WorldTerrainType, type Cell, type World } from "../engine/model";
+import { Artifact, DEFAULT_CONFIG, Position, WorldObjectType, WorldTerrainType, type Cell, type GameConfig, type World } from "../engine/model";
 import type { Ask } from "./prompts";
 import { alchemyStr, dialectStr } from "./text";
 import { mapRules, sageMapRule } from "./rules";
@@ -62,37 +62,38 @@ function Mark(props: { at: Vector2d; size?: number; opacity?: number; tip?: stri
 }
 
 // What hovering a hex says (short, as the map is what's being looked at), if there's anything to say.
-function hexTip(cell: Cell): string | undefined {
+function hexTip(cell: Cell, config: GameConfig): string | undefined {
   const o = cell.object;
+  const tips = mapRules(config);
   if (o !== undefined) {
     switch (o.type) {
       case WorldObjectType.Sage:
-        return sageMapRule(o.data.id);
+        return sageMapRule(config, o.data.id);
       case WorldObjectType.Village:
-        return mapRules.village;
+        return tips.village;
       case WorldObjectType.Market:
-        return mapRules.market;
+        return tips.market;
       case WorldObjectType.Merchant:
-        return mapRules.merchant;
+        return tips.merchant;
       case WorldObjectType.Portal:
-        return mapRules.portal;
+        return tips.portal;
       case WorldObjectType.Cave:
-        return mapRules.cave;
+        return tips.cave;
       case WorldObjectType.Marlon:
-        return mapRules.marlon;
+        return tips.marlon;
       case WorldObjectType.ProductionBuilding:
-        return mapRules.production;
+        return tips.production;
       case WorldObjectType.PreviouslyVisited:
-        return mapRules.visited(o.data.turnNumber);
+        return tips.visited(o.data.turnNumber);
     }
   }
   switch (cell.terrain) {
     case WorldTerrainType.Forest:
-      return mapRules.forest;
+      return tips.forest;
     case WorldTerrainType.Mountain:
-      return mapRules.mountain;
+      return tips.mountain;
     case WorldTerrainType.Lake:
-      return mapRules.lake;
+      return tips.lake;
     default:
       return undefined;
   }
@@ -100,23 +101,24 @@ function hexTip(cell: Cell): string | undefined {
 
 // Invisible shapes over the hexes that have something to say: the board is one picture, so the tooltips
 // hang on these. They sit under the marks and don't change how presses are read (that goes by position).
-function hexTips(world: World) {
+function hexTips(world: World, config: GameConfig) {
   return world.listHexes().flatMap(({ pos, value: cell }) => {
-    const tip = hexTip(cell);
+    const tip = hexTip(cell, config);
     if (tip === undefined) return [];
     const c = centerOf(pos);
     return [<circle key={`tip${pos.x},${pos.y}`} cx={c.x} cy={c.y} r={hexRadius * 0.9} fill="transparent" data-tip={tip} />];
   });
 }
 
-function worldElements(world: World, turn: number, wizard: Position | null) {
+function worldElements(world: World, turn: number, wizard: Position | null, config: GameConfig) {
+  const tips = mapRules(config);
   return world.listHexes().flatMap(({ pos, value: cell }) => {
     const c = centerOf(pos);
     const key = `${pos.x},${pos.y}`;
     // The dragon has the hint about the starting point (not the hex, or the post on it).
     if (cell.isStartingPosition && cell.object === undefined) {
       return [
-        <Mark key={key} at={c} tip={mapRules.start}>
+        <Mark key={key} at={c} tip={tips.start}>
           🐉
         </Mark>,
       ];
@@ -145,7 +147,7 @@ function worldElements(world: World, turn: number, wizard: Position | null) {
           return (
             <text
               key={`${key}/${i}`}
-              data-tip={mapRules.villagePage}
+              data-tip={tips.villagePage}
               x={x}
               y={c.y - hexRadius / 3}
               fontSize={hexRadius * 0.55}
@@ -192,12 +194,14 @@ export default function Board(props: {
   turn: number;
   pos: Position | null;
   artifacts: Artifact[];
+  // What the sages teach and what can be found, in the game on the board.
+  config?: GameConfig;
   lastVisitedCave?: Position;
   ask: Ask | null;
   // The bot's advice: the hex of the action it would take, and where it's heading.
   hint?: { action: Position; target: Position } | null;
 }) {
-  const { world, turn, pos, artifacts, lastVisitedCave, ask, hint } = props;
+  const { world, turn, pos, artifacts, lastVisitedCave, ask, hint, config = DEFAULT_CONFIG } = props;
   const svgRef = React.useRef<SVGSVGElement>(null);
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const pressStart = React.useRef(0);
@@ -332,15 +336,24 @@ export default function Board(props: {
       data-testid="board"
     >
       <image href="board.svg" width="100%" height="100%" />
-      {world && hexTips(world)}
-      {world && worldElements(world, turn, pos)}
-      {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9} tip={mapRules.wizard}>🧙</Mark>}
+      {world && hexTips(world, config)}
+      {world && worldElements(world, turn, pos, config)}
+      {pos && <Mark at={centerOf(pos)} size={hexRadius * 0.9} tip={mapRules(config).wizard}>🧙</Mark>}
       {lastVisitedCave && <Mark at={centerOf(lastVisitedCave)}>❌</Mark>}
       {artifacts.map((a) => (
-        <Mark key={a} at={artifactsPx[a]} tip={mapRules.artifact[a]}>
+        <Mark key={a} at={artifactsPx[a]} tip={mapRules(config).artifact[a]}>
           ☑
         </Mark>
       ))}
+      {/* A treasure that isn't in this game is crossed out. */}
+      {world &&
+        Object.values(Artifact)
+          .filter((a) => !config.treasures.includes(a))
+          .map((a) => (
+            <Mark key={a} at={artifactsPx[a]} tip={`${mapRules(config).artifact[a]} It is not in this game.`}>
+              ☒
+            </Mark>
+          ))}
       {choices.map((p) => {
         const c = centerOf(p);
         return <circle key={`${p.x},${p.y}`} r={hexRadius * 0.666} fill="#008800" opacity="0.3333" cx={c.x} cy={c.y} />;

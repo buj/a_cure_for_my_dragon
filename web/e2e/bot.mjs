@@ -22,6 +22,11 @@ const turn = async () => Number((await page.getByTestId("status").textContent())
 async function openMenu() {
   if (await page.getByTestId("menu").isHidden()) await page.getByText("☰ Game").click();
 }
+// The seed, the random start and the start button are in the new game window.
+async function openNewGame() {
+  await openMenu();
+  await page.getByRole("button", { name: /New game/ }).click();
+}
 const logText = () => page.getByTestId("prompt-panel").textContent();
 
 // The log is collapsed by default; the tests read all of it.
@@ -34,7 +39,7 @@ await page.goto(url);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
 await expandLog(page);
-await openMenu();
+await openNewGame();
 await page.locator("#seedInput").fill("bot e2e");
 await page.getByRole("button", { name: "Start game" }).click();
 // The bot's action button sets up the game, one step at a time.
@@ -77,7 +82,7 @@ check((await turn()) < at, "the bot's action can be undone");
 
 // A random start: no setup to play, and the same seed gives the same game.
 const startRandom = async () => {
-  await openMenu();
+  await openNewGame();
   await page.locator("#seedInput").fill("random e2e");
   await page.locator("#randomStart").check();
   await page.getByRole("button", { name: "Start game" }).click();

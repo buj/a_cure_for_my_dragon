@@ -43,7 +43,7 @@ def Act = [game, wanted] let (view) game = game in game.case {
 }
 
 def TestSetupAndMove: [Test] ! = [test] do {
-  let (world) setup = Game.NewGame("dragon")
+  let (world) setup = Game.NewGame("dragon").with(Types.DefaultConfig)
   test.check("the board comes first", world == World.Default)
   let (home) setup = Player.Choose(setup, box [p] p == (-5, 0)!)
   let (shown) setup = setup

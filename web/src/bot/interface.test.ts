@@ -4,6 +4,7 @@
 // The compiler sees to it that the examples have all that the types here have. Needs `npm run engine` first.
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  DEFAULT_CONFIG,
   AlchemicalResource as Good,
   Artifact,
   Dialect,
@@ -91,6 +92,7 @@ const pages = { [Dialect.Dragonfly]: 1, [Dialect.Mouse]: 2, [Dialect.Fish]: 3, [
 const VIEW: Required<GameView> = {
   turn: 7,
   pos,
+  config: DEFAULT_CONFIG,
   world: new World(cells.map((value, i) => ({ pos: { x: i + 1, y: 1 }, value }))),
   character: {
     inventory: { rubies: 2, alchemy: goods, rawPages: pages, translatedPages: pages },
