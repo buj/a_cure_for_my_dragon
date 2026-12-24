@@ -4,7 +4,7 @@ use crate::evaluate::Weights;
 use crate::options::Op;
 use crate::plan::{Decision, Effort, Goal, Roll, Thinker};
 use crate::read::{DIALECTS, Game, InventoryView, PageView, Position, Result, View, artifact, dialect, pair};
-use crate::state::{SKILLS};
+use crate::state::SKILLS;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -34,7 +34,7 @@ pub struct Trade {
 }
 
 /// What to do: the steps, then a move, if there is one to make before deciding again.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Plan {
     pub steps: Vec<Step>,
     #[serde(rename = "move")]
@@ -42,14 +42,25 @@ pub struct Plan {
     /// What the move is for (the first thing to do after it), and where.
     pub goal: Option<GoalView>,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct GoalView {
-    kind: &'static str,
+    kind: GoalKind,
     pos: Position,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum GoalKind {
+    Build,
+    Village,
+    Market,
+    Merchant,
+    Sage,
+    Marlon,
+    Cave,
 }
 
 /// What came up on the dice, to keep or to roll again.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RollView {
     Dialect { recipe: u8, dialect: String },
@@ -166,13 +177,13 @@ pub fn plan(thinker: &Thinker, decision: &Decision, goal: Goal) -> Plan {
     }
     let goal = goal.map(|(op, h)| GoalView {
         kind: match op {
-            Op::Build(_) => "build",
-            Op::Reveal(_) | Op::Buy(_) => "village",
-            Op::Trade { .. } => "market",
-            Op::Swap { .. } => "merchant",
-            Op::Translate(_) | Op::Learn(_) => "sage",
-            Op::Dialect(_) | Op::Ingredients(_) | Op::Give(_) => "marlon",
-            Op::Cave { .. } => "cave",
+            Op::Build(_) => GoalKind::Build,
+            Op::Reveal(_) | Op::Buy(_) => GoalKind::Village,
+            Op::Trade { .. } => GoalKind::Market,
+            Op::Swap { .. } => GoalKind::Merchant,
+            Op::Translate(_) | Op::Learn(_) => GoalKind::Sage,
+            Op::Dialect(_) | Op::Ingredients(_) | Op::Give(_) => GoalKind::Marlon,
+            Op::Cave { .. } => GoalKind::Cave,
         },
         pos: at(h),
     });

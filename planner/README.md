@@ -36,7 +36,10 @@ POSITIONS=5000 npx vitest run src/bot/rules.test.ts      # in ../web; SEED=2 for
 One weakness is left: inside an imagined future, the search knows that future's dice, so it is a little too
 optimistic about luck. Looking only some turns ahead, and comparing over several futures, keeps that small.
 
-`src/api.rs` has the questions the web app asks (in JSON), `src/web.rs` their JavaScript bindings.
+`src/api.rs` has the questions the web app asks (in JSON), `src/web.rs` their JavaScript bindings. The types of
+these messages are written on both sides (`../web/src/bot/planner.ts` and `../web/src/engine/model.ts`);
+`../web/src/bot/interface.test.ts` checks that they fit. When a field, kind or name changes on one side, it fails
+until the other follows. What the planner leaves unread on purpose is listed there (`NOT_READ`).
 
 ## How well it plays
 

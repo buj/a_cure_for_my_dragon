@@ -75,6 +75,8 @@ This runs, in Node:
   artifact) through every part of the protocol;
 - the bot: its setups and hints, two games that differ only in the dice to come (it must play them the
   same until the dice are rolled), and whole games;
+- the messages between the bot and the planner: the same fields, kinds and names on both sides
+  (`src/bot/interface.test.ts`);
 - the planner's copy of the rules, against the Par game (`src/bot/rules.test.ts`, about 40 seconds; see
   `../planner/README.md`).
 

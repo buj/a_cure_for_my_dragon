@@ -11,7 +11,7 @@ pub type Result<T> = std::result::Result<T, String>;
 
 pub const DIALECTS: [&str; 4] = ["Dragonfly", "Mouse", "Fish", "Bird"];
 pub const GOODS: [&str; 3] = ["Honey", "Mushroom", "Waterlily"];
-const SAGES: [&str; 3] = ["WithChimney", "SharpRoof", "SmoothRoof"];
+pub const SAGES: [&str; 3] = ["WithChimney", "SharpRoof", "SmoothRoof"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Position {
@@ -22,7 +22,7 @@ pub struct Position {
 /// How many of each, by name; those left out are none.
 type Counts = BTreeMap<String, u8>;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
     turn: u16,
@@ -35,20 +35,28 @@ pub struct View {
     recipe_generator: GeneratorView,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct HexView {
     pos: Position,
     value: CellView,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CellView {
-    terrain: String,
+    terrain: Terrain,
     object: Option<ObjectView>,
     #[serde(default)]
     is_starting_position: bool,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+enum Terrain {
+    Void,
+    Plains,
+    Forest,
+    Mountain,
+    Lake,
+}
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 enum ObjectView {
     Village { pages: Vec<VillagePageView> },
@@ -61,17 +69,17 @@ enum ObjectView {
     Merchant,
     Portal,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct VillagePageView {
     page: PageView,
     purchased: bool,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct PageView {
     dialect: String,
     cost: String,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct CharacterView {
     inventory: InventoryView,
     skills: Vec<String>,
@@ -88,7 +96,7 @@ pub struct InventoryView {
     #[serde(skip_serializing_if = "Counts::is_empty")]
     translated_pages: Counts,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RecipeView {
     dialect: Option<String>,
@@ -98,12 +106,12 @@ struct RecipeView {
     #[serde(default)]
     finished: bool,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct WheelView {
     wheel: Vec<PageView>,
     pos: u8,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GeneratorView {
     remaining_dialects: Vec<String>,
@@ -233,7 +241,7 @@ fn read_world(world: &[HexView], state: &mut State) -> Result<Board> {
     let mut home = None;
     let (mut sites, mut villages, mut visited) = (0u8, vec![], vec![]);
     for HexView { pos, value: cell } in world {
-        if cell.terrain == "Void" {
+        if cell.terrain == Terrain::Void {
             continue;
         }
         let at = (pos.x, pos.y);
@@ -242,11 +250,11 @@ fn read_world(world: &[HexView], state: &mut State) -> Result<Board> {
         }
         let kind = match &cell.object {
             None | Some(ObjectView::PreviouslyVisited {} | ObjectView::ProductionBuilding {}) => {
-                let good = match cell.terrain.as_str() {
-                    "Mountain" => Some(HONEY),
-                    "Forest" => Some(MUSHROOM),
-                    "Lake" => Some(WATERLILY),
-                    _ => None,
+                let good = match cell.terrain {
+                    Terrain::Mountain => Some(HONEY),
+                    Terrain::Forest => Some(MUSHROOM),
+                    Terrain::Lake => Some(WATERLILY),
+                    Terrain::Plains | Terrain::Void => None,
                 };
                 if let Some(ObjectView::PreviouslyVisited {}) = cell.object {
                     visited.push(hexes.len() as HexId);

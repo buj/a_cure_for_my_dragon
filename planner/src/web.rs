@@ -36,7 +36,7 @@ pub fn exit(view: &str, cave: &str, exits: &str) -> std::result::Result<String, 
     json(api::exit(view, cave, exits, Effort::default()))
 }
 
-// For checking the planner's copy of the rules (`check.rs`).
+// For checking the planner's copy of the rules, and these messages (`check.rs`).
 
 #[wasm_bindgen(js_name = anyPlan)]
 pub fn any_plan(view: &str, seed: u32) -> std::result::Result<String, JsError> {
@@ -57,4 +57,14 @@ pub fn check_result(
     over: bool,
 ) -> std::result::Result<Option<String>, JsError> {
     check::result(before, step, to, after, over).map_err(|e| JsError::new(&e))
+}
+
+#[wasm_bindgen]
+pub fn echo(message: &str, json: &str) -> std::result::Result<String, JsError> {
+    check::echo(message, json).map_err(|e| JsError::new(&e))
+}
+
+#[wasm_bindgen]
+pub fn names() -> std::result::Result<String, JsError> {
+    json(Ok(check::names()))
 }

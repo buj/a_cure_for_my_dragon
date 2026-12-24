@@ -1,17 +1,20 @@
 //! Checks the planner's copy of the rules against the Par game: `../../web/src/bot/rules.test.ts` plays actions the
 //! planner proposes in the real game, and asks here whether the planner would have expected what came of them.
+//!
+//! Also, for `interface.test.ts` next to it: what the planner makes of the messages between the two.
 
-use crate::api::{Plan, Step, plan};
+use crate::api::{Plan, RollView, Step, plan};
 use crate::board::{HexId, Kind};
 use crate::dice::{Dice, Random};
 use crate::evaluate::Weights;
 use crate::options::{Node, Op, Options, buy, leave_cave};
 use crate::plan::{Decision, Effort, Thinker};
-use crate::read::{DIALECTS, Game, Position, Result, View};
+use crate::read::{DIALECTS, GOODS, Game, Position, Result, SAGES, View};
 use crate::search::Search;
-use crate::state::{Page, SKILLS, State};
-use serde::Deserialize;
-use std::collections::BTreeSet;
+use crate::state::{ARTIFACTS, Page, SKILLS, State};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// An action, as the app names it.
 #[derive(Deserialize)]
@@ -118,6 +121,32 @@ pub fn result(before: &str, step: &str, to: &str, after: &str, over: bool) -> Re
         return Ok(None);
     }
     Ok(Some(format!("the game came to {actual:?}\nthe planner expected (one of {}) {:?}", expected.len(), expected.first())))
+}
+
+/// A message as the planner reads it, written again: without what it doesn't look at, and with what it takes to be
+/// none for what it doesn't find.
+pub fn echo(message: &str, json: &str) -> Result<String> {
+    fn again<T: Serialize + DeserializeOwned>(json: &str) -> Result<String> {
+        let read: T = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        serde_json::to_string(&read).map_err(|e| e.to_string())
+    }
+    match message {
+        "view" => again::<View>(json),
+        "plan" => again::<Plan>(json),
+        "roll" => again::<RollView>(json),
+        _ => Err(format!("there is no message {message}")),
+    }
+}
+
+/// The names the planner knows, which are strings in the messages.
+pub fn names() -> BTreeMap<&'static str, Vec<&'static str>> {
+    BTreeMap::from([
+        ("dialects", DIALECTS.to_vec()),
+        ("goods", GOODS.to_vec()),
+        ("skills", SKILLS.to_vec()),
+        ("artifacts", ARTIFACTS.to_vec()),
+        ("sages", SAGES.to_vec()),
+    ])
 }
 
 fn read(view: &str) -> Result<Game> {
