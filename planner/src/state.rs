@@ -171,6 +171,11 @@ impl State {
         self.mark(to);
     }
 
+    /// Whether a cave next to the player can be visited (if there's a free hex to come out to).
+    pub fn can_enter(&self, cave: HexId) -> bool {
+        self.learnt(SPELUNKING) && self.last_cave != cave
+    }
+
     /// Fills up on what the buildings next to the player make: it is free.
     pub fn collect(&mut self, board: &Board) {
         for &h in &board.near[self.pos as usize] {

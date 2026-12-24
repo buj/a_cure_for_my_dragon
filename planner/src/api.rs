@@ -3,23 +3,23 @@
 use crate::evaluate::Weights;
 use crate::options::Op;
 use crate::plan::{Decision, Effort, Goal, Roll, Thinker};
-use crate::read::{DIALECTS, GOODS, Game, InventoryView, PageView, Position, Result, View, artifact, dialect, pair};
+use crate::read::{DIALECTS, Game, InventoryView, PageView, Position, Result, View, artifact, dialect, pair};
 use crate::state::{SKILLS};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// One of the game's actions, and the choices to make in it.
-#[derive(Clone, PartialEq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Step {
     Build { pos: Position },
     /// Shows a page, or buys the one on sale (after which the village shows the next).
     Village { pos: Position },
     Market { trades: Vec<Trade> },
-    Merchant { swaps: Vec<[&'static str; 2]> },
+    Merchant { swaps: Vec<[String; 2]> },
     /// The pages to translate, and the skill to learn after each.
-    Sage { lessons: Vec<(&'static str, Option<&'static str>)> },
+    Sage { lessons: Vec<(String, Option<String>)> },
     Dialect { recipe: u8 },
     Ingredients { recipe: u8 },
     /// Everything the recipe still takes.
@@ -27,15 +27,10 @@ pub enum Step {
     Cave { pos: Position },
 }
 
-#[derive(Clone, PartialEq, Debug, Default, Serialize)]
-pub struct Holding {
-    rubies: u8,
-    alchemy: BTreeMap<&'static str, u8>,
-}
-#[derive(Clone, PartialEq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Trade {
-    paid: Holding,
-    got: Holding,
+    pub paid: InventoryView,
+    pub got: InventoryView,
 }
 
 /// What to do: the steps, then a move, if there is one to make before deciding again.
@@ -45,10 +40,10 @@ pub struct Plan {
     #[serde(rename = "move")]
     pub to: Option<Position>,
     /// What the move is for (the first thing to do after it), and where.
-    goal: Option<GoalView>,
+    pub goal: Option<GoalView>,
 }
 #[derive(Debug, Serialize)]
-struct GoalView {
+pub struct GoalView {
     kind: &'static str,
     pos: Position,
 }
@@ -120,7 +115,7 @@ pub fn exit(view: &str, cave: &str, exits: &str, effort: Effort) -> Result<Optio
     })
 }
 
-fn plan(thinker: &Thinker, decision: &Decision, goal: Goal) -> Plan {
+pub fn plan(thinker: &Thinker, decision: &Decision, goal: Goal) -> Plan {
     let at = |h| thinker.game.board.position(h);
     let mut steps: Vec<Step> = vec![];
     // The state as the steps change it.
@@ -137,14 +132,14 @@ fn plan(thinker: &Thinker, decision: &Decision, goal: Goal) -> Plan {
                 steps.push(Step::Market { trades: trades((state.rubies, state.goods), (rubies, goods), state.capacity()) });
             }
             Op::Swap { from, to } => {
-                let swap = [DIALECTS[from as usize], DIALECTS[to as usize]];
+                let swap = [from, to].map(|d| DIALECTS[d as usize].to_string());
                 match steps.last_mut() {
                     Some(Step::Merchant { swaps }) => swaps.push(swap),
                     _ => steps.push(Step::Merchant { swaps: vec![swap] }),
                 }
             }
             Op::Translate(d) => {
-                let lesson = (DIALECTS[d as usize], None);
+                let lesson = (DIALECTS[d as usize].to_string(), None);
                 match steps.last_mut() {
                     // (After a lesson, it may be another sage's turn.)
                     Some(Step::Sage { lessons }) if lessons.iter().all(|(_, learnt)| learnt.is_none()) => lessons.push(lesson),
@@ -156,7 +151,7 @@ fn plan(thinker: &Thinker, decision: &Decision, goal: Goal) -> Plan {
                 if let Some(Step::Sage { lessons }) = steps.last_mut()
                     && let Some(place) = lessons.iter_mut().rev().find(|(_, learnt)| learnt.is_none())
                 {
-                    place.1 = Some(skill(bit));
+                    place.1 = Some(skill(bit).to_string());
                 }
             }
             Op::Dialect(recipe) => steps.push(Step::Dialect { recipe }),
@@ -229,9 +224,8 @@ fn trades(from: (u8, [u8; 3]), to: (u8, [u8; 3]), capacity: u8) -> Vec<Trade> {
     let mut held = to;
     while held != from {
         let Some(&before) = came_from.get(&held) else { return vec![] };
-        let lost = |a: Held, b: Held| Holding {
-            rubies: a.0.saturating_sub(b.0),
-            alchemy: (0..3).filter(|&g| a.1[g] > b.1[g]).map(|g| (GOODS[g], a.1[g] - b.1[g])).collect(),
+        let lost = |a: Held, b: Held| {
+            InventoryView::of(a.0.saturating_sub(b.0), std::array::from_fn(|g| a.1[g].saturating_sub(b.1[g])))
         };
         trades.push(Trade { paid: lost(before, held), got: lost(held, before) });
         held = before;
@@ -251,11 +245,10 @@ mod tests {
         assert_eq!(steps.len(), 2);
         let mut held = (0i8, [2i8, 1, 0]);
         for Trade { paid, got } in steps {
-            for (holding, sign) in [(paid, -1), (got, 1)] {
-                held.0 += sign * holding.rubies as i8;
-                for (good, n) in holding.alchemy {
-                    held.1[GOODS.iter().position(|g| *g == good).unwrap()] += sign * n as i8;
-                }
+            let (paid, got) = (paid.barrel().unwrap(), got.barrel().unwrap());
+            held.0 += got.rubies as i8 - paid.rubies as i8;
+            for g in 0..3 {
+                held.1[g] += got.goods[g] as i8 - paid.goods[g] as i8;
             }
             assert!(held.0 <= 2 && held.1.iter().all(|n| (0..=2).contains(n)), "within the capacity");
         }

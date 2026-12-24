@@ -400,8 +400,10 @@ stays hidden.
 - The first bot was in Par, against the session types (`par-bot/`): a heuristic player that took the goal with the
   best weight per turn of travel. It won 8 of seeds 0 to 39, on turn 115 on average.
 - The bot is now a player in TypeScript (`web/src/bot/`), against the generated mirror of the session types, with
-  its strategy in Rust (`planner/`), and wins nearly every game. It thinks ahead, over tens of thousands of positions
-  a decision, which is too much for the compiled Par game (about 40 ms per move). See `planner/README.md`.
+  its strategy in Rust (`planner/`), and wins nearly every game. It thinks ahead, over about 240,000 positions
+  a decision (about 45 ms), which would take the compiled Par rules about 5 minutes (about 1 ms per move). So the
+  planner has its own copy of the rules; `web/src/bot/rules.test.ts` checks it against the Par game. See
+  `planner/README.md`.
 - **Fair:** it is told only what the view shows, which doesn't include the random generator.
 - **Compiler memory:** at the pinned Par revision, every compiled package keeps a copy of all earlier
   ones, so memory grows with the square of the program (the game with the first bot didn't fit in 15 GB).

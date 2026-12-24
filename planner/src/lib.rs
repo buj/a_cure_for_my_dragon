@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod board;
+pub mod check;
 pub mod dice;
 pub mod evaluate;
 pub mod options;

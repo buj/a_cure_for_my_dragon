@@ -72,10 +72,11 @@ This runs, in Node:
 - a scripted session;
 - undo, and saving and loading (through JSON, as in localStorage);
 - a random player that plays several games (half from `Game.Sandbox`, which has every skill and
-  artifact) through every part of the protocol.
-
+  artifact) through every part of the protocol;
 - the bot: its setups and hints, two games that differ only in the dice to come (it must play them the
-  same until the dice are rolled), and whole games.
+  same until the dice are rolled), and whole games;
+- the planner's copy of the rules, against the Par game (`src/bot/rules.test.ts`, about 40 seconds; see
+  `../planner/README.md`).
 
 A mismatch between the mirror and the Par types would crash the game, so this catches one.
 

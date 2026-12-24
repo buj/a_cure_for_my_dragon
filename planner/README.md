@@ -3,10 +3,23 @@
 The bot's strategy, in Rust. The bot itself is `../web/src/bot/`: a player of the game's protocol, like the
 UI, that asks the planner what to do.
 
-It lives outside the Par game because it works by trying things out: a decision looks at tens of thousands of
-positions. The compiled Par game takes about 40 ms to make one move and show the result, so that has to run as
-native code (or wasm, in the browser), with the planner's own copy of the rules. The game is still the judge:
-the bot can only choose what the game offers, and what comes of it is what the game says.
+It lives outside the Par game because it works by trying things out: a decision looks at about 240,000
+positions, in about 45 ms (native, on one core). In the compiled Par game, the rules alone take about 1 ms for a
+move, so the same decision would take about 5 minutes. So the planner has its own copy of the rules. The game is
+still the judge: the bot can only choose what the game offers, and what comes of it is what the game says.
+
+## The two copies of the rules
+
+`../web/src/bot/rules.test.ts` (part of `npm test` in `../web`) keeps them the same. It plays the Par game at random,
+and at every step asks the planner (`src/check.rs`) whether the game offers the moves, portals and caves it expects,
+and whether what an action did is what it would have worked out; for dice, whether it is one of the possible results.
+It doesn't check how likely each result is, nor that the planner thinks of everything else the game allows.
+
+After a change to the rules in Par, build both (`npm run engine`) and run it with more positions than usual:
+
+```bash
+POSITIONS=5000 npx vitest run src/bot/rules.test.ts      # in ../web; SEED=2 for other games
+```
 
 ## How it decides
 

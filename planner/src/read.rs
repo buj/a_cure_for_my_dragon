@@ -78,12 +78,14 @@ struct CharacterView {
     artifacts: Vec<String>,
 }
 /// (Or a part of one: what a barrel holds.)
-#[derive(Default, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct InventoryView {
     rubies: u8,
     alchemy: Counts,
+    #[serde(skip_serializing_if = "Counts::is_empty")]
     raw_pages: Counts,
+    #[serde(skip_serializing_if = "Counts::is_empty")]
     translated_pages: Counts,
 }
 #[derive(Deserialize)]
@@ -148,6 +150,10 @@ impl PageView {
     }
 }
 impl InventoryView {
+    pub fn of(rubies: u8, goods: [u8; 3]) -> InventoryView {
+        let alchemy = GOODS.iter().zip(goods).filter(|(_, n)| *n > 0).map(|(good, n)| (good.to_string(), n)).collect();
+        InventoryView { rubies, alchemy, ..InventoryView::default() }
+    }
     pub fn barrel(&self) -> Result<Barrel> {
         Ok(Barrel { rubies: self.rubies, goods: counts(&GOODS, &self.alchemy)? })
     }

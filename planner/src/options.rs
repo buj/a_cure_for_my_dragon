@@ -6,7 +6,7 @@ use crate::dice::Dice;
 use crate::evaluate::Weights;
 use crate::state::{
     BARRELS, Barrel, DIALECT_PRICE, GOLDEN_DIE, MAX_PAGES, NEGOTIATION, PAGES, Page, Recipe, SAGE_SKILLS,
-    SPELUNKING, State,
+    State,
 };
 
 /// One thing done.
@@ -82,7 +82,7 @@ impl Options<'_> {
             }
             for node in &here {
                 let state = &node.state;
-                if !state.learnt(SPELUNKING) || state.last_cave == cave || state.all_finished() {
+                if !state.can_enter(cave) || state.all_finished() {
                     continue;
                 }
                 for left in [true, false] {
