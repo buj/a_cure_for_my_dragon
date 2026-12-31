@@ -1,0 +1,92 @@
+module MainTest
+
+import {
+  @core/Bool
+  @core/List
+  @core/Test
+  @rules/dragon/Character
+  @rules/dragon/Inventory
+  @rules/dragon/Recipes
+  @rules/dragon/Rng
+  @rules/dragon/Rules
+  @rules/dragon/State
+  @rules/dragon/Types
+  @rules/dragon/World
+  @game/dragon/Player
+  @app/dragon/Main
+}
+
+// The game as the browser plays it.
+
+// Home at (-5, 0); beehive (0, 5), lily pond (4, 8), mushroom farm (-8, 3).
+dec Base : State
+def Base = Rules.Setup(World.Default, (-5, 0)!, (0, 5)!, (4, 8)!, (-8, 3)!, Rng.FromSeed("test"))
+
+// The base game with the player at `pos`, holding `items` too.
+dec Standing : [Types.Pos, Inventory] State
+def Standing = [pos, items] let f = State.Fields(Base) in f.setPos(pos).setCharacter(Character.Gain(f.character, items)).state
+
+def TestRandomSetUpIsFromTheSeed: [Test] ! = [test] do {
+  let a = Main.RandomSetUp("random one")
+  let b = Main.RandomSetUp("random one")
+  let world = World.Default
+  test.check("the same seed gives the same setup", (a.start, a.beehive, a.lilyPond, a.mushroomFarm)! == (b.start, b.beehive, b.lilyPond, b.mushroomFarm)!)
+  test.check("it starts at a banner", List.Contains(Rules.StartCandidates(world), a.start))
+  test.check("the beehive is on a mountain", List.Contains(Rules.BuildingSites(world, .honey!), a.beehive))
+  test.check("the lily pond is on a lake", List.Contains(Rules.BuildingSites(world, .waterlily!), a.lilyPond))
+  test.check("the mushroom farm is in a forest", List.Contains(Rules.BuildingSites(world, .mushroom!), a.mushroomFarm))
+  let starts = List.Map(*("a", "b", "c", "d", "e", "f", "g", "h"), box [seed] Main.RandomSetUp(seed).start)
+  test.check("other seeds give other setups", List.Length(List.Dedup(starts)) > 1)
+} in !
+
+dec QuitPlay : [Main.Play] !
+def QuitPlay = [game] let (_) rest = game in rest.case {
+  .turn turn => turn.quit,
+  .won ending => ending.quit,
+  .deadEnd ending => ending.quit,
+}
+
+// What the browser plays has the game's Tidy under it: giving to Marlon offers no more than a recipe needs.
+def TestBrowserGameCapsGivenIngredients: [Test] ! = [test] do {
+  let fish: Types.Dialect = .fish!
+  let recipes: List<Recipes.Recipe> = *(.collecting (fish, 4, (0, 2, 0)!, (0, 0, 0)!)!, .unknown (3, 2)!, .unknown (2, 3)!)
+  let f = State.Fields(Standing((1, 8)!, Inventory.Goods(.mushroom!, 2)))
+  let character = Character.Gain(Character.WithArtifact(Character.WithSkill(f.character, .heftyPockets!), .leatherBackpack!), Inventory.Goods(.mushroom!, 2))
+  let state = f.setCharacter(character).setRecipes(recipes).state
+  let (view) rest = Main.Load(state)
+  rest.case {
+    .turn turn => {
+      let (_) outcome = Player.Choose(turn.act, box [a] a == .marlon (0, 8)!)
+      if {
+        outcome is .marlon marlon => {
+          Player.Select(marlon.give, box [i] i == 0).case {
+            .left marlon => {
+              test.check("recipe 0 takes ingredients", .false!)
+              let ! = QuitPlay(marlon.leave)
+            }
+            .chosen(_) give => {
+              give.begin.case {
+                .amount(_) amounts => {
+                  let (offered) walk = amounts
+                  test.check("no more than the 2 needed (4 are held)", offered == *(0, 1, 2))
+                  let (_) give = Player.Take(offered, walk, box [n] n == 0)
+                  give.loop
+                }
+                .done(_) marlon => {
+                  let (_) marlon = marlon
+                  let ! = QuitPlay(marlon.leave)
+                }
+              }
+            }
+          }
+        }
+        else => {
+          test.check("Marlon", .false!)
+          let ! = QuitPlay(Player.Finish(outcome))
+        }
+      }
+    }
+    .won ending => { let ! = ending.quit }
+    .deadEnd ending => { let ! = ending.quit }
+  }
+} in !

@@ -1,0 +1,5 @@
+[package]
+name = "dragon-rules-tests"
+
+[dependencies]
+rules = "../../par-rules"

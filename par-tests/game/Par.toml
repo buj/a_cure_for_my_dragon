@@ -1,0 +1,6 @@
+[package]
+name = "dragon-game-tests"
+
+[dependencies]
+game = "../../par"
+rules = "../../par-rules"
