@@ -3,7 +3,7 @@
 // whether what an action did is what it would have worked out. Needs `npm run engine` first.
 //   POSITIONS=20000 npx vitest run src/bot/rules.test.ts      (more than the few hundred of a normal run)
 import { beforeAll, expect, it } from "vitest";
-import type { GameView } from "../engine/model";
+import { DEFAULT_CONFIG, SageId, Skill, type GameConfig, type GameView } from "../engine/model";
 import type { ParProgram } from "../engine/par";
 import { anyPlan, checkOffers, checkResult } from "../engine/planner/dragon_planner.js";
 import { readView, sandbox, step, type Game } from "../engine/protocol";
@@ -29,6 +29,17 @@ function random(seed: number): (n: number) => number {
   return (n) => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return Math.floor((s / 2 ** 32) * n);
+  };
+}
+
+// Any setup: each sage teaches any of the skills (so some are taught twice, or not at all), and any of the
+// artifacts can be found.
+function randomConfig(rnd: (n: number) => number): GameConfig {
+  const some = <T>(all: T[]) => all.filter(() => rnd(2) === 0);
+  const skills = () => some(Object.values(Skill));
+  return {
+    skills: { [SageId.WithChimney]: skills(), [SageId.SharpRoof]: skills(), [SageId.SmoothRoof]: skills() },
+    treasures: some(DEFAULT_CONFIG.treasures),
   };
 }
 
@@ -82,8 +93,11 @@ it("the planner's rules are the game's", async () => {
   // (Until everything has been done at least once.)
   for (let i = 0; positions < POSITIONS || (missing().length > 0 && positions < 10 * POSITIONS); i++) {
     const seed = `rules ${SEED} ${i}`;
-    // Every other game starts with every skill and artifact, for all that they allow.
-    const game = i % 2 === 0 ? sandbox(program, seed) : await botSetUp(program, new Bot(planner), seed, SETUPS[((i - 1) / 2) % SETUPS.length]![0]);
+    // Every other game starts with every skill and artifact, for all that they allow; of the others, every
+    // other one is set up at random.
+    const config = i % 4 === 3 ? randomConfig(random(SEED * 2000 + i)) : DEFAULT_CONFIG;
+    const game =
+      i % 2 === 0 ? sandbox(program, seed) : await botSetUp(program, new Bot(planner), seed, SETUPS[((i - 1) >> 1) % SETUPS.length]![0], config);
     positions += await playChecked(game, random(SEED * 1000 + i), 150, seen);
   }
   console.log(`${positions} positions:`, Object.fromEntries([...seen].sort()));

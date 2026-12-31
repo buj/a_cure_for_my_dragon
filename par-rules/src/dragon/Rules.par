@@ -66,7 +66,7 @@ export {
   dec Gain : [State, Inventory] State
   // A barrel in a cave held `contents`: gains them (as far as there is room).
   dec OpenBarrel : [State, Inventory] State
-  // The treasure chest was empty: all artifacts were found already.
+  // The treasure chest was empty: there was no artifact left to find.
   dec EmptyChest : [State] State
 
   // Markets
@@ -86,7 +86,7 @@ export {
   // Sages translate a raw page for a ruby, then may teach one of their skills for another ruby.
   dec Translatable : [Character] List<Types.Dialect>
   dec Translate : [State, Types.Dialect] Option<State>
-  dec Learnable : [Character, Types.SageId] List<Types.Skill>
+  dec Learnable : [Character, Types.Config, Types.SageId] List<Types.Skill>
   dec Learn : [State, Types.Skill] Option<State>
 
   // Caves (need Spelunking, and not the same cave twice in a row).
@@ -94,8 +94,8 @@ export {
   dec CaveExits : [State, Types.Pos] List<Types.Pos>
   // What a barrel may hold.
   dec Barrels : List<Inventory>
-  // The artifacts the treasure may hold: the ones not found yet.
-  dec Treasures : [Character] List<Types.Artifact>
+  // The artifacts the treasure may hold: those the game has that are not found yet.
+  dec Treasures : [Character, Types.Config] List<Types.Artifact>
   dec FindArtifact : [State, Types.Artifact] State
   // Leaving a cave takes three turns, then steps onto the exit.
   dec LeaveCave : [State, Types.Pos, Types.Pos] Option<State>
@@ -327,9 +327,9 @@ def Translate = [state, dialect] Character.Trade(
   .none! => .none!,
 }
 
-def Learnable = [character, sage] if {
+def Learnable = [character, config, sage] if {
   Inventory.RubiesOf(Character.InventoryOf(character)) > 0 =>
-    List.Filter(Types.SageSkills(sage), box [s] not Character.HasSkill(character, s)),
+    List.Filter(Types.Teaches(config, sage), box [s] not Character.HasSkill(character, s)),
   else => .end!,
 }
 
@@ -356,7 +356,9 @@ def Barrels = *(
   Inventory.Add(Inventory.Rubies(1), (0, (1, 1, 1)!, Inventory.NoPages, Inventory.NoPages)!),
 )
 
-def Treasures = [character] List.Filter(Types.Artifacts, box [a] not Character.HasArtifact(character, a))
+// (In the order of `Types.Artifacts`, whatever order the setup lists them in: a roll picks by position.)
+def Treasures = [character, config] List.Filter(Types.Artifacts, box [a]
+  List.Contains(Types.Findable(config), a) and not Character.HasArtifact(character, a))
 
 def FindArtifact = [state, artifact]
   let fields = State.Fields(state) in

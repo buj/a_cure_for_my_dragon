@@ -36,6 +36,28 @@ export enum SageId {
   SmoothRoof = "SmoothRoof",
 }
 
+// What a game is set up with, besides where things stand (the Par game's `Types.Config`): the skills each
+// sage teaches, and the artifacts that can be found. A skill may be taught by several sages, or by none.
+export type GameConfig = {
+  skills: Record<SageId, Skill[]>;
+  treasures: Artifact[];
+};
+
+// The printed game's (`Types.DefaultConfig`; a test checks they are the same).
+export const DEFAULT_CONFIG: GameConfig = {
+  skills: {
+    [SageId.WithChimney]: [Skill.HeftyPockets, Skill.Negotiation],
+    [SageId.SharpRoof]: [Skill.Mountaineering, Skill.Spelunking],
+    [SageId.SmoothRoof]: [Skill.WoodlandExplorer, Skill.SwiftBoots],
+  },
+  treasures: [Artifact.GoldenDie, Artifact.LeatherBackpack, Artifact.PortalStone],
+};
+
+// The sages that teach a skill.
+export function teachers(config: GameConfig, skill: Skill): SageId[] {
+  return Object.values(SageId).filter((id) => config.skills[id].includes(skill));
+}
+
 export enum WorldTerrainType {
   Void = "Void",
   Plains = "Plains",
@@ -158,6 +180,7 @@ import type { Action, HistoryEntry } from "./data";
 export type GameView = {
   turn: number;
   pos: Position;
+  config: GameConfig;
   world: World;
   character: Character;
   recipes: Recipe[];

@@ -1,5 +1,7 @@
 //! What never changes during a plan: the map, and tables worked out from it.
 
+use crate::state::{ALL_ARTIFACTS, SAGE_SKILLS};
+
 /// A hex, by its place in the game's list of hexes.
 pub type HexId = u8;
 /// No hex.
@@ -38,6 +40,10 @@ pub struct Board {
     pub sites_for: [Vec<HexId>; 3],
     /// The sites next to each hex.
     pub near_sites: Vec<Vec<HexId>>,
+    /// What the game was set up with (`Types.Config`): the skills each sage teaches and the artifacts
+    /// that can be found, as bits of `state`'s. The printed game's, unless the view says otherwise.
+    pub sage_skills: [u8; 3],
+    pub artifacts: u8,
 }
 
 impl Board {
@@ -82,6 +88,8 @@ impl Board {
         });
         let marlon = *all(Kind::Marlon).first().ok_or("there is no Marlon on the board")?;
         Ok(Board {
+            sage_skills: SAGE_SKILLS,
+            artifacts: ALL_ARTIFACTS,
             sites_for,
             near_plain,
             near_sites,

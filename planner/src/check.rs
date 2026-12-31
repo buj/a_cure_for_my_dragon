@@ -289,7 +289,7 @@ fn after_step(game: &Game, step: Step) -> Result<Vec<State>> {
             for barrel in crate::state::BARRELS {
                 for &to in game.board.near[cave as usize].iter().filter(|&&h| state.free(&game.board, h)) {
                     let mut out = state.clone();
-                    if out.artifacts == 7 {
+                    if out.artifacts & game.board.artifacts == game.board.artifacts {
                         out.gain(barrel);
                         leave_cave(&mut out, cave, to);
                         states.push(out);

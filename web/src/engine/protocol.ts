@@ -2,7 +2,7 @@
 // types by tools/protogen): choosing from picks and menus by value, reading the view into the UI's
 // model, and one step of the game at a time.
 import { gameView, type HistoryEntry, type Raw } from "./data";
-import type { GameView, Position, World } from "./model";
+import { DEFAULT_CONFIG, type GameConfig, type GameView, type Position, type World } from "./model";
 import type { ParProgram } from "./par";
 import * as G from "./protocol.gen";
 
@@ -123,9 +123,9 @@ export async function step(game: Game): Promise<GameStep> {
   return { kind: next.kind, view, ending: next.rest };
 }
 
-// A new game from a seed: the board, then the setup picks.
-export async function newGame(program: ParProgram, seed: string): Promise<{ world: World; setup: Setup }> {
-  const [world, setup] = await G.NewGame(program, seed).receive();
+// A new game from a seed, set up with `config`: the board, then the setup picks.
+export async function newGame(program: ParProgram, seed: string, config: GameConfig = DEFAULT_CONFIG): Promise<{ world: World; setup: Setup }> {
+  const [world, setup] = await G.NewGame(program, seed).with(config).receive();
   return { world, setup };
 }
 

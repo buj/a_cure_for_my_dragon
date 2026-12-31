@@ -8,27 +8,30 @@ import Board from "./Board";
 import Tooltips from "./Tooltips";
 import { buildExport, downloadExport } from "./exportGame";
 import { parseGameFile } from "./loadGame";
+import NewGameDialog from "./NewGameDialog";
 import PromptPanel from "./PromptPanel";
 import { readSave } from "./save";
 import { useGame, type Engine, type Start } from "./useGame";
 import { InventoryWidget, LostPagesWidget, RecipesWidget, SkillsWidget } from "./widgets";
 import type { Action } from "../engine/data";
+import { DEFAULT_CONFIG } from "../engine/model";
+import type { GameSetup } from "./setupFile";
 
 // Every action is on (or with) a hex.
 const actionPos = (a: Action) => a.pos;
 
 const TOOLTIPS_KEY = "dragon.tooltips";
 
-// A fresh seed, for the seed box of the game menu.
+// A fresh seed, for the seed box of the new game window.
 const randomSeed = () => `${Math.floor(Math.random() * 1_000_000_000)}`;
 
 export default function App() {
   const [engine, setEngine] = React.useState<Engine | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState<Start | null>(null);
-  const [seedInput, setSeedInput] = React.useState(randomSeed);
-  // Whether a new game's setup (the start and the three buildings) is drawn from the seed.
-  const [randomStart, setRandomStart] = React.useState(false);
+  // What the new game window holds. Kept while the page is open, so that the next game is set up alike.
+  const [setup, setSetup] = React.useState<GameSetup>(() => ({ seed: randomSeed(), randomStart: false, config: DEFAULT_CONFIG }));
+  const [setupOpen, setSetupOpen] = React.useState(false);
   React.useEffect(() => {
     Promise.all([loadProgram(pvmUrl), loadPlanner()]).then(
       ([program, planner]) => {
@@ -37,8 +40,6 @@ export default function App() {
         const save = readSave();
         if (save !== null) {
           setStart({ kind: "load", save, n: 0 });
-          // As in the earlier version: the seed box shows the game being carried on.
-          if (save.seed !== undefined) setSeedInput(save.seed);
           setGameSeed(save.seed);
         }
       },
@@ -50,10 +51,10 @@ export default function App() {
   const [menuOpen, setMenuOpen] = React.useState(false);
   // The seed of the game being played, shown in the status (unknown for games saved before it was kept).
   const [gameSeed, setGameSeed] = React.useState<string | undefined>(undefined);
-  const begin = (seed: string, random: boolean) => {
+  const begin = ({ seed, randomStart, config }: GameSetup) => {
     setGameSeed(seed);
-    setMenuOpen(false);
-    setStart((s) => ({ kind: "new", seed, random, n: (s?.n ?? 0) + 1 }));
+    setSetupOpen(false);
+    setStart((s) => ({ kind: "new", seed, random: randomStart, config, n: (s?.n ?? 0) + 1 }));
   };
   // Whether the rules tooltips show (a setting in the menu, kept between visits).
   const [tooltips, setTooltips] = React.useState(() => localStorage.getItem(TOOLTIPS_KEY) !== "off");
@@ -71,7 +72,6 @@ export default function App() {
       return;
     }
     setLoadNote(null);
-    if (loaded.save.seed !== undefined) setSeedInput(loaded.save.seed);
     setGameSeed(loaded.save.seed);
     setMenuOpen(false);
     setStart((s) => ({ kind: "load", save: loaded.save, n: (s?.n ?? 0) + 1 }));
@@ -87,41 +87,38 @@ export default function App() {
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "z" && (e.ctrlKey || e.metaKey) && game.canUndo) {
+      // (Not while the new game window is open: there it undoes typing.)
+      if (e.key === "z" && (e.ctrlKey || e.metaKey) && game.canUndo && !setupOpen) {
         e.preventDefault();
         game.undo();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [game]);
+  }, [game, setupOpen]);
 
   return (
     <div className={tooltips ? "app" : "app noTooltips"} style={{ display: "flex", flexDirection: "column" }}>
       <div className="controlPanel">
         <div style={{ position: "relative" }}>
-          <button
-            onClick={() => {
-              // Each time the menu is opened the seed box gets a new random seed (so that a game started
-              // without touching it is a random one).
-              if (!menuOpen) setSeedInput(randomSeed());
-              setMenuOpen(!menuOpen);
-            }}
-            aria-expanded={menuOpen}
-          >
+          <button onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen}>
             ☰ Game {menuOpen ? "▴" : "▾"}
           </button>
           {/* Collapsed, the menu stays mounted (hidden), so its inputs keep their state. */}
           <div className="menu" data-testid="menu" hidden={!menuOpen}>
             <div>
-              <input id="seedInput" value={seedInput} onChange={(e) => setSeedInput(e.target.value)} />
-              <button disabled={engine === null} onClick={() => begin(seedInput, randomStart)}>
-                Start game
+              <button
+                disabled={engine === null}
+                onClick={() => {
+                  // Each time the window is opened the seed box gets a new random seed (so that a game
+                  // started without touching it is a random one).
+                  setSetup((s) => ({ ...s, seed: randomSeed() }));
+                  setMenuOpen(false);
+                  setSetupOpen(true);
+                }}
+              >
+                🐉 New game…
               </button>
-            </div>
-            <div>
-              <input id="randomStart" type="checkbox" checked={randomStart} onChange={(e) => setRandomStart(e.target.checked)} />
-              <label htmlFor="randomStart">random start</label>
             </div>
             <div>
               <input
@@ -215,6 +212,7 @@ export default function App() {
             turn={view?.turn ?? 0}
             pos={view?.pos ?? null}
             artifacts={view?.character.artifacts ?? []}
+            config={game.config}
             lastVisitedCave={view?.lastVisitedCave}
             ask={game.ask}
             hint={game.hint && { action: actionPos(game.hint.action), target: game.hint.target }}
@@ -224,13 +222,14 @@ export default function App() {
               <>
                 <RecipesWidget recipes={view.recipes} generator={view.recipeGenerator} />
                 <LostPagesWidget lostPages={view.lostPages} />
-                <InventoryWidget character={view.character} />
-                <SkillsWidget skills={view.character.skills} />
+                <InventoryWidget character={view.character} config={view.config} />
+                <SkillsWidget skills={view.character.skills} config={view.config} />
               </>
             )}
           </div>
         </div>
       </div>
+      {setupOpen && <NewGameDialog setup={setup} onChange={setSetup} onStart={() => begin(setup)} onClose={() => setSetupOpen(false)} />}
       <Tooltips enabled={tooltips} />
     </div>
   );

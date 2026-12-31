@@ -104,10 +104,10 @@ export {
 
   // The action that ended a game (`Transformers.Ended`), to play it again on a turn: its choices, if the
   // events (the oldest first) are one action, and how it ended, and the turn's actions include it.
-  dec Ending : [List<Game.Action>, List<History.Entry>] Option<(Wanted, Plan)!>
+  dec Ending : [Types.Config, List<Game.Action>, List<History.Entry>] Option<(Wanted, Plan)!>
 
   // Plays an action again on any game's turn (its `.act`), as the player chose it.
-  dec Again : [<k> Game.Pick<Game.Action, Game.Outcome<k>>, Wanted, Plan] k
+  dec Again : [Types.Config, <k> Game.Pick<Game.Action, Game.Outcome<k>>, Wanted, Plan] k
 }
 
 // ---- Cutting the events into units ----
@@ -214,8 +214,8 @@ def Decode = [events] do {
 
 // ---- Playing a unit ----
 
-dec Matches : [Wanted, Game.Action] Bool
-def Matches = [wanted, action] wanted.case {
+dec Matches : [Types.Config, Wanted, Game.Action] Bool
+def Matches = [config, wanted, action] wanted.case {
   .move p => action == .move p,
   .collect r => if {
     action is .collect(_, found)! => found == r,
@@ -228,7 +228,7 @@ def Matches = [wanted, action] wanted.case {
   .sage skill => if {
     action is .sage(_, id)! => skill.case {
       .none! => .true!,
-      .some s => List.Contains(Types.SageSkills(id), s),
+      .some s => List.Contains(Types.Teaches(config, id), s),
     },
     else => .false!,
   },
@@ -372,15 +372,16 @@ def Follow = [<k> outcome, plan] outcome.case {
   },
 }
 
-def Ending = [actions, events] Decode(events).case {
+def Ending = [config, actions, events] Decode(events).case {
   .none! => .none!,
   .some(wanted, plan, count)! => if {
-    List.Length(events) == count + 1 and List.Any(actions, box [a] Matches(wanted, a)) => .some (wanted, plan)!,
+    List.Length(events) == count + 1 and List.Any(actions, box [a] Matches(config, wanted, a)) => .some (wanted, plan)!,
     else => .none!,
   },
 }
 
-def Again = [<k> pick, wanted, plan] let (_) outcome = Player.Choose(pick, box [a] Matches(wanted, a)) in Follow(outcome, plan)
+def Again = [config, <k> pick, wanted, plan]
+  let (_) outcome = Player.Choose(pick, box [a] Matches(config, wanted, a)) in Follow(outcome, plan)
 
 // The state a game is in, if it is at a turn.
 dec Settle : [Game.Game] Option<State>
@@ -418,8 +419,8 @@ def Play1 = [state, events, wanted, plan, count] do {
   .won! => .none!,
   .deadEnd! => .none!,
   .turn turn => if {
-    List.Any(view.actions, box [a] Matches(wanted, a)) => do {
-      let (_) outcome = Player.Choose(turn.act, box [a] Matches(wanted, a))
+    List.Any(view.actions, box [a] Matches(State.Fields(state).config, wanted, a)) => do {
+      let (_) outcome = Player.Choose(turn.act, box [a] Matches(State.Fields(state).config, wanted, a))
     } in Settle(Follow(outcome, plan)).case {
       .none! => .none!,
       .some next => if {
@@ -441,14 +442,15 @@ def ViewOf = [state] do {
   let ! = Player.Quit((view) rest)
 } in view
 
-// The game as it was set up: the start, and where the three buildings went, are the first events.
-dec Initial : [String, List<History.Entry>] Option<State>
-def Initial = [seed, events] if {
+// The game as it was set up: the start, and where the three buildings went, are the first events. (What
+// each sage teaches and what can be found is in every state of the game, so in the one the history is from.)
+dec Initial : [String, Types.Config, List<History.Entry>] Option<State>
+def Initial = [seed, config, events] if {
   events is .item((_, first)!) r1 and first is .start home
     and r1 is .item((_, second)!) r2 and second is .placed(honeyGood, honey)! and honeyGood == .honey!
     and r2 is .item((_, third)!) r3 and third is .placed(lilyGood, lily)! and lilyGood == .waterlily!
     and r3 is .item((_, fourth)!) _ and fourth is .placed(farmGood, farm)! and farmGood == .mushroom! =>
-    .some Rules.Setup(World.Default, home, honey, lily, farm, Rng.FromSeed(seed)),
+    .some State.Fields(Rules.Setup(World.Default, home, honey, lily, farm, Rng.FromSeed(seed))).setConfig(config).state,
   else => .none!,
 }
 
@@ -532,14 +534,14 @@ def Play = [state, events, final, index] chan player {
 
 def Start = [seed, final, from] do {
   let events = List.Reverse(State.Fields(final).history)
-} in Initial(seed, events).case {
+} in Initial(seed, State.Fields(final).config, events).case {
   .none! => .diverged(0)!,
   .some start => From(start, final, from),
 }
 
 def States = [seed, final] do {
   let events = List.Reverse(State.Fields(final).history)
-} in Initial(seed, events).case {
+} in Initial(seed, State.Fields(final).config, events).case {
   .none! => .none!,
   .some start => do {
     let state = start

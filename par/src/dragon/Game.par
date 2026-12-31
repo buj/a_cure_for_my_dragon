@@ -75,6 +75,8 @@ export {
   type View = box choice {
     .turn => Nat,
     .pos => Types.Pos,
+    // What each sage teaches, and what can be found (it never changes during a game).
+    .config => Types.Config,
     .world => World,
     .character => Character,
     // How many rubies, and of each good, the character can carry.
@@ -93,8 +95,11 @@ export {
 
   // ---- The game ----
 
-  // A new game: give it a seed (any text), then set it up.
-  type NewGame = [String] Setup<Game>
+  // A new game: give it a seed (any text) and what it is set up with (`Types.DefaultConfig` is the printed
+  // game), then set it up.
+  type NewGame = [String] choice {
+    .with(Types.Config) => Setup<Game>,
+  }
 
   // The board; then the starting hex (one of the three banners), and the hexes of the beehive,
   // the lily pond and the mushroom farm, in that order. After each of the first three, the game shows
@@ -207,7 +212,7 @@ export {
     .barrel => Reveal<Inventory, (View) Pick<Types.Pos, k>>,
     .treasure => either {
       .found Reveal<Types.Artifact, (View) Pick<Types.Pos, k>>,
-      // All three artifacts are found already: the chest is empty.
+      // No artifact is left to find: the chest is empty.
       .empty (View) Pick<Types.Pos, k>,
     },
   }>
@@ -215,7 +220,7 @@ export {
   dec NewGame : NewGame
 
   // Runs the setup on the player's channel; hands back the new game's state and the rest.
-  dec SetUp : [String, <k> dual Setup<k>] (State) dual k
+  dec SetUp : [String, Types.Config, <k> dual Setup<k>] (State) dual k
 
   // Continues a game from a saved state.
   dec Resume : [State] Game
@@ -232,16 +237,20 @@ export {
 // ---- The game ----
 
 def NewGame = [seed] chan player {
-  let (state) player = SetUp(seed, player)
-  player <> Resume(state)
+  player.case {
+    .with(config) => {
+      let (state) player = SetUp(seed, config, player)
+      player <> Resume(state)
+    }
+  }
 }
 
-def SetUp = [seed, <k> player] chan result {
+def SetUp = [seed, config, <k> player] chan result {
   let world = World.Default
   player(world)
   let rng = Rng.FromSeed(seed)
   let (home) player = PickFrom(Util.NonEmpty(Rules.StartCandidates(world), (0, 0)!), player)
-  let state = Rules.Start(world, home, rng)
+  let state = State.Fields(Rules.Start(world, home, rng)).setConfig(config).state
   player(SetupViewOf(state))
   let (honey) player = PickFrom(Util.NonEmpty(Rules.BuildingSites(world, .honey!), (0, 0)!), player)
   let state = Rules.Place(state, .honey!, honey)
@@ -349,6 +358,7 @@ dec ViewOf : [State, List<Action>, Bool, Bool] View
 def ViewOf = [state, actions, won, stuck] let fields = State.Fields(state) in box case {
   .turn => fields.turn,
   .pos => fields.pos,
+  .config => fields.config,
   .world => fields.world,
   .character => fields.character,
   .capacity => Character.Capacity(fields.character),
@@ -572,7 +582,7 @@ def SageSession = [state, sage, <k> player] chan result {
     .chosen(dialect) player => {
       let state = Rules.Translate(state, dialect)->Util.OrElse(state)
       player(ViewAfter(state))
-      let learnable = Rules.Learnable(State.Fields(state).character, sage)
+      let learnable = Rules.Learnable(State.Fields(state).character, State.Fields(state).config, sage)
       if learnable == .end! => {
         player.nothing
         player.loop@sage
@@ -734,7 +744,7 @@ def CaveSession = [state, cave, <k> player] chan result {
       result <> player
     }
     .treasure => {
-      let treasures = Rules.Treasures(State.Fields(state).character)
+      let treasures = Rules.Treasures(State.Fields(state).character, State.Fields(state).config)
       if treasures == .end! => {
         player.empty
         let state = Rules.EmptyChest(state)

@@ -5,7 +5,7 @@ use crate::board::{Board, HexId, Kind};
 use crate::dice::Dice;
 use crate::evaluate::Weights;
 use crate::state::{
-    BARRELS, Barrel, DIALECT_PRICE, GOLDEN_DIE, MAX_PAGES, NEGOTIATION, PAGES, Page, Recipe, SAGE_SKILLS,
+    BARRELS, Barrel, DIALECT_PRICE, GOLDEN_DIE, MAX_PAGES, NEGOTIATION, PAGES, Page, Recipe,
     State,
 };
 
@@ -292,8 +292,7 @@ impl Options<'_> {
                 continue;
             }
             let wants = Wants::of(state);
-            let [a, b] = SAGE_SKILLS[sage as usize];
-            for lessons in [&[][..], &[a], &[b], &[a, b]] {
+            for lessons in lessons(self.board.sage_skills[sage as usize]) {
                 let count = lessons.len() as u8;
                 if lessons.iter().any(|&skill| state.learnt(skill)) || state.rubies < 2 * count {
                     continue;
@@ -319,7 +318,7 @@ impl Options<'_> {
                                 });
                             }
                         }
-                        for &skill in lessons {
+                        for &skill in &lessons {
                             node = node.did(Op::Learn(skill), h, |s| {
                                 s.skills |= skill;
                                 s.rubies -= 1;
@@ -410,7 +409,7 @@ impl Options<'_> {
     pub fn after_barrel<T: Trail>(&self, mut node: Node<T>, cave: HexId, left: bool) -> Vec<Node<T>> {
         if left {
             // An empty chest is no reason to go there.
-            let Some(artifact) = self.dice.treasure(&node.state) else { return vec![] };
+            let Some(artifact) = self.dice.treasure(&node.state, self.board.artifacts) else { return vec![] };
             node.state.artifacts |= artifact;
         } else {
             let barrel = self.barrel(&mut node.state);
@@ -435,6 +434,18 @@ impl Options<'_> {
         }
         nodes
     }
+}
+
+/// What can be learned on a visit to a sage who teaches `skills` (as bits): nothing, one of them, or two
+/// (each takes two rubies, so there's no room for a third).
+fn lessons(skills: u8) -> Vec<Vec<u8>> {
+    let each: Vec<u8> = (0..8).map(|i| 1 << i).filter(|bit| skills & bit != 0).collect();
+    let mut all = vec![vec![]];
+    all.extend(each.iter().map(|&a| vec![a]));
+    for (i, &a) in each.iter().enumerate() {
+        all.extend(each[i + 1..].iter().map(|&b| vec![a, b]));
+    }
+    all
 }
 
 /// Coming out of a cave takes four turns in all.

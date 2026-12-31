@@ -7,7 +7,7 @@
 /* eslint-disable */
 import * as D from "./data";
 import type { Decoder } from "./data";
-import type { AlchemicalResource, Artifact, Dialect, InventoryOpt, LostPage, LostPagesGenerator, Position, Recipe, RecipeGenerator, Skill, World } from "./model";
+import type { AlchemicalResource, Artifact, Dialect, GameConfig, InventoryOpt, LostPage, LostPagesGenerator, Position, Recipe, RecipeGenerator, Skill, World } from "./model";
 import type { ParHandle, ParProgram } from "./par";
 
 export type Cont<K> = (h: ParHandle) => K;
@@ -25,11 +25,10 @@ class Linear {
   }
 }
 
-// A new game: give it a seed, set it up, then play.
-export function NewGame(program: ParProgram, value: string): Setup<Play> {
+export function NewGame(program: ParProgram, value: string): Starting {
   const h = program.start("dragon/Main.NewGame");
   h.send().provideData(D.encodeString(value));
-  return Setup$({ k: Play$({  }) })(h);
+  return Starting$({  })(h);
 }
 
 // A random setup, from the seed (the same seed gives the same setup), each hex drawn from those the game
@@ -212,7 +211,7 @@ export class View extends Linear {
     super(h);
   }
   // Reads every field (each from its own copy of the shared record).
-  public async read(): Promise<{ actions: D.Action[]; capacity: number; character: D.CharacterParts; generator: RecipeGenerator; history: D.HistoryEntry[]; lastCave: Position | undefined; pos: Position; recipes: Recipe[]; turn: number; wheel: LostPagesGenerator; world: World }> {
+  public async read(): Promise<{ actions: D.Action[]; capacity: number; character: D.CharacterParts; config: GameConfig; generator: RecipeGenerator; history: D.HistoryEntry[]; lastCave: Position | undefined; pos: Position; recipes: Recipe[]; turn: number; wheel: LostPagesGenerator; world: World }> {
     const h = this.use("View.read");
     const field = async (name: string) => {
       const copy = h.duplicate();
@@ -223,6 +222,7 @@ export class View extends Linear {
       actions: D.list(D.action)(await field("actions")),
       capacity: D.nat(await field("capacity")),
       character: D.characterParts(await field("character")),
+      config: D.config(await field("config")),
       generator: D.generator(await field("generator")),
       history: D.list(D.historyEntry)(await field("history")),
       lastCave: D.option(D.pos)(await field("lastCave")),
@@ -870,6 +870,23 @@ export class UndoGame extends Linear {
 export interface Play extends UndoGame {}
 export function Play$(env: {  }): Cont<Play> {
   return (h) => UndoGame$({  })(h);
+}
+
+// A new game: give it a seed and what it is set up with, set it up, then play.
+export function Starting$(env: {  }): Cont<Starting> {
+  return (h) => new Starting(h, env);
+}
+
+export class Starting extends Linear {
+  public constructor(h: ParHandle, private readonly env: {  }) {
+    super(h);
+  }
+  public with(value: GameConfig): Setup<Play> {
+    const h = this.use("Starting.with");
+    h.signal("with");
+    h.sendData(D.encodeConfig(value));
+    return Setup$({ k: Play$({  }) })(h);
+  }
 }
 
 // What a setup picks: the starting hex, then the hexes of the beehive, the lily pond and the mushroom farm.

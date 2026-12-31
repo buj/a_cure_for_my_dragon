@@ -222,3 +222,56 @@ body {
 .actionButton:focus-visible {
   outline: 0.2em solid #1a73e8;
 }
+
+/* The new game window: over the game, below the tooltips. */
+.modalBack {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  background: rgba(0, 0, 0, 0.4);
+  overflow: auto;
+  padding: 0.5em;
+}
+.modal {
+  margin: auto;
+  background: white;
+  border: 0.1em solid;
+  padding: 1em;
+}
+.modal h3 {
+  margin: 0 0 0.6em;
+}
+.modal > * + * {
+  margin-top: 0.8em;
+}
+.modal table {
+  border-collapse: collapse;
+}
+.modal th,
+.modal td {
+  padding: 0.2em 0.6em;
+  text-align: center;
+}
+.modal th[scope="row"] {
+  text-align: left;
+  font-weight: normal;
+  white-space: nowrap;
+}
+.modal td label {
+  display: block;
+  padding: 0.1em 0.5em;
+}
+.modal .absent th {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.modalButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+}
+.modalButtons .primary {
+  margin-left: auto;
+  font-weight: bold;
+}

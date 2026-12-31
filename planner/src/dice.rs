@@ -80,10 +80,11 @@ impl Dice {
         dice
     }
 
-    /// The artifact the next chest holds, if any is left. With the Golden Die, a second roll follows any
+    /// The artifact the next chest holds, if any of those the game has (`allowed`) is left. With the Golden
+    /// Die, a second roll follows any
     /// first one but the backpack.
-    pub fn treasure(&self, state: &State) -> Option<u8> {
-        let mut left = self.chest.iter().copied().filter(|&a| !state.found(a));
+    pub fn treasure(&self, state: &State, allowed: u8) -> Option<u8> {
+        let mut left = self.chest.iter().copied().filter(|&a| a & allowed != 0 && !state.found(a));
         let first = left.next()?;
         if first != BACKPACK && state.found(crate::state::GOLDEN_DIE) {
             return Some(left.next_back().unwrap_or(first));
